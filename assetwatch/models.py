@@ -140,3 +140,5 @@ class SyncState(models.Model):
     started_at = models.DateTimeField(null=True)
     finished_at = models.DateTimeField(null=True)
     summary = models.TextField(blank=True)
+    last_error = models.TextField(blank=True)
+    worker_seen_at = models.DateTimeField(null=True)

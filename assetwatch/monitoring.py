@@ -1,3 +1,4 @@
+import logging
 from collections import defaultdict
 from datetime import timedelta
 
@@ -8,6 +9,8 @@ from django.utils import timezone
 from .elastic import ElasticError, elastic_client
 from .models import Alert, Asset, Dataset, Monitor, Observation, SyncState
 
+
+logger = logging.getLogger("assetwatch.sync")
 
 def interval_for(monitor):
     return timedelta(minutes=monitor.threshold_minutes or monitor.dataset.threshold_minutes)
@@ -108,46 +111,76 @@ def sync_dataset(client, dataset, full_scan=False):
     return len(seen), imported
 
 
-def run_sync(connection, full_scan=False):
+def sync_error_message(exc):
+    if isinstance(exc, ElasticError):
+        return str(exc)
+    return f"Unable to complete the check ({type(exc).__name__}). Check the worker and dataset configuration."
+
+
+def run_sync(connection, full_scan=False, requested_at=None):
     state, _ = SyncState.objects.get_or_create(pk=1)
+    records = SyncState.objects.filter(pk=state.pk)
     started = timezone.now()
-    SyncState.objects.filter(pk=1).update(started_at=started, summary="Sync in progress")
     datasets = list(Dataset.objects.filter(enabled=True))
-    succeeded = senders = imported = failed = 0
-    expected_errors = (ElasticError, KeyError, TypeError, ValueError, AttributeError, OSError)
+    succeeded = senders = imported = 0
     errors = []
+    last_heartbeat = started
 
-    def describe(exc):
-        return str(exc) if isinstance(exc, ElasticError) else "Unable to process the service response or connection settings."
+    def heartbeat():
+        nonlocal last_heartbeat
+        now = timezone.now()
+        if now - last_heartbeat >= timedelta(seconds=5):
+            records.update(worker_seen_at=now)
+            last_heartbeat = now
 
+    def progress(message):
+        records.update(summary=message, worker_seen_at=timezone.now())
+        logger.info("%s", message)
+
+    records.update(started_at=started, last_error="")
+    scan = "full lookback" if full_scan else "incremental"
+    progress(f"Sync started ({scan}). Enabled datasets: {len(datasets)}.")
     try:
+        if not datasets:
+            raise ElasticError("No enabled datasets. Discover or add a dataset before syncing.")
+        progress("Connecting to Elasticsearch.")
         with elastic_client(connection) as elastic:
-            try:
-                elastic.version()
-            except expected_errors as exc:
-                errors.append(describe(exc))
-                for dataset in datasets:
-                    Dataset.objects.filter(pk=dataset.pk, query_revision=dataset.query_revision).update(sync_error=errors[-1])
-            else:
-                for dataset in datasets:
-                    try:
-                        result = sync_dataset(elastic, dataset, full_scan)
-                        if result is not None:
-                            found, added = result
-                            senders += found
-                            imported += added
-                            succeeded += 1
-                    except expected_errors as exc:
-                        failed += 1
-                        Dataset.objects.filter(pk=dataset.pk, query_revision=dataset.query_revision).update(sync_error=describe(exc))
-    except expected_errors as exc:
-        errors.append(describe(exc))
+            elastic.on_request = heartbeat
+            version = elastic.version()
+            logger.info("Connected to Elasticsearch %s.", version)
+            for number, dataset in enumerate(datasets, start=1):
+                progress(f"Checking dataset {number}/{len(datasets)}: {dataset.name}")
+                try:
+                    result = sync_dataset(elastic, dataset, full_scan)
+                except Exception as exc:
+                    error = sync_error_message(exc)
+                    Dataset.objects.filter(pk=dataset.pk, query_revision=dataset.query_revision).update(sync_error=error)
+                    detail = f"{dataset.name}: {error}"
+                    errors.append(detail)
+                    logger.error("%s", detail)
+                else:
+                    if result is None:
+                        logger.info("%s changed during sync and was skipped.", dataset.name)
+                        continue
+                    found, added = result
+                    senders += found
+                    imported += added
+                    succeeded += 1
+                    logger.info("%s: sender matches %d, monitored feeds added %d.", dataset.name, found, added)
+    except Exception as exc:
+        error = sync_error_message(exc)
+        errors.append(error)
+        logger.error("Sync failed: %s", error)
         for dataset in datasets:
-            Dataset.objects.filter(pk=dataset.pk, query_revision=dataset.query_revision).update(sync_error=errors[-1])
+            Dataset.objects.filter(pk=dataset.pk, query_revision=dataset.query_revision).update(sync_error=error)
+
     summary = f"Datasets checked: {succeeded} of {len(datasets)}. Sender matches: {senders}. Feeds added: {imported}."
-    if failed:
-        summary += f" Failed checks: {failed}. Open Datasets for details."
     if errors:
-        summary += " " + " · ".join(errors)
-    SyncState.objects.filter(pk=state.pk).update(finished_at=timezone.now(), summary=summary)
-    return summary
+        summary += f" Errors: {len(errors)}."
+    finished = timezone.now()
+    with transaction.atomic():
+        records.update(finished_at=finished, worker_seen_at=finished, summary=summary, last_error=errors[0] if errors else "")
+        if requested_at:
+            records.filter(requested_at=requested_at).update(requested_at=None)
+    logger.info("Sync finished. %s", summary)
+    return not errors

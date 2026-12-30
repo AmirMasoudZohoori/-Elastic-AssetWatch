@@ -79,3 +79,17 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"
 LOGOUT_REDIRECT_URL = "login"
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "assetwatch": {"format": "{asctime} [{levelname}] {name}: {message}", "style": "{"},
+    },
+    "handlers": {
+        "assetwatch_console": {"class": "logging.StreamHandler", "formatter": "assetwatch"},
+    },
+    "loggers": {
+        "assetwatch": {"handlers": ["assetwatch_console"], "level": "INFO", "propagate": False},
+    },
+}

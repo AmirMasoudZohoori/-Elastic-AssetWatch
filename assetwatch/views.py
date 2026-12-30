@@ -1,4 +1,5 @@
 import csv
+import logging
 from collections import Counter, defaultdict
 from datetime import timedelta
 from functools import wraps
@@ -20,6 +21,8 @@ from .elastic import ElasticError, elastic_client, source_name_is_valid
 from .forms import AccountCreateForm, AccountEditForm, AssetForm, ConnectionForm, DatasetForm, MonitorForm, SetAccountPasswordForm
 from .models import Alert, Asset, Connection, Dataset, Monitor, Observation, SyncState, User
 from .monitoring import close_alerts, condition
+
+logger = logging.getLogger("assetwatch.sync")
 
 STATUS = {"active": "Receiving", "silent": "Log delivery stopped", "never": "No logs received",
           "pending": "Initial grace period", "unknown": "Unknown", "paused": "Paused"}
@@ -53,12 +56,12 @@ def sync_context():
     now = timezone.now()
     freshness = timedelta(minutes=max(15, 2 * connection.interval_minutes) if connection else 15)
     stale = not state or not state.finished_at or now - state.finished_at > freshness
-    queued = bool(state and state.requested_at and (not state.started_at or state.requested_at > state.started_at))
-    waiting = queued and now - state.requested_at > timedelta(seconds=30)
-    running = bool(state and state.started_at and now - state.started_at <= freshness
+    queued = bool(state and state.requested_at)
+    worker_online = bool(state and state.worker_seen_at and now - state.worker_seen_at <= timedelta(seconds=60))
+    running = bool(state and state.started_at and worker_online
                    and (not state.finished_at or state.started_at > state.finished_at))
     return {"sync": state, "connection": connection, "sync_stale": stale, "now": now, "freshness": freshness,
-            "sync_queued": queued, "sync_waiting": waiting, "sync_running": running}
+            "sync_queued": queued, "sync_worker_online": worker_online, "sync_running": running}
 
 
 def row_status(monitor, context):
@@ -411,11 +414,14 @@ def test_connection(request):
 @role("write")
 @require_POST
 def request_sync(request):
-    if Connection.objects.filter(pk=1).exclude(elastic_url="").exists():
-        SyncState.objects.update_or_create(pk=1, defaults={"requested_at": timezone.now()})
-        messages.success(request, "Sync requested.")
-    else:
+    if not Connection.objects.filter(pk=1).exclude(elastic_url="").exists():
         messages.error(request, "Configure the Elasticsearch connection first.")
+    elif not Dataset.objects.filter(enabled=True).exists():
+        messages.error(request, "Enable at least one dataset before syncing.")
+    else:
+        SyncState.objects.update_or_create(pk=1, defaults={"requested_at": timezone.now()})
+        logger.info("Manual sync requested.")
+        messages.success(request, "Manual sync queued. Follow its progress on this page or in the worker terminal.")
     return redirect("dashboard")
 
 

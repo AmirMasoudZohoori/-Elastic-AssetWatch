@@ -13,11 +13,15 @@
   <div>
     {% if not connection.elastic_url %}<strong>Elastic connection needs setup</strong>
     {% elif not has_datasets %}<strong>No enabled datasets</strong><span>Add a dataset so the worker knows which logs to query.</span>
-    {% elif sync_waiting and not sync_running %}<strong>Waiting for the sync worker</strong><span>Start the application with <code>./run.sh</code> to process the queued sync.</span>
-    {% elif sync_running %}<strong>Sync in progress</strong>
+    {% elif sync_queued and not sync_worker_online and not sync_running %}<strong>Waiting for the sync worker</strong><span>Start the application with <code>./run.sh</code> to process the queued sync.</span>
+    {% elif sync_running %}<strong>Sync in progress</strong><span>{{ sync.summary }}</span>
     {% elif sync_queued %}<strong>Sync queued</strong>
+    {% elif sync.last_error %}<strong>Sync completed with errors</strong><span>{{ sync.summary }}</span>
     {% else %}<strong>{% if sync_stale %}Sync is overdue{% else %}Last sync{% endif %}</strong>
       <span>{{ sync.summary|default:"" }}{% if sync.finished_at %} <bdi>{{ sync.finished_at|date:"Y/m/d H:i:s" }}</bdi>{% endif %}</span>
+    {% endif %}
+    {% if sync.last_error and not sync_running and not sync_queued %}
+      <span class="error-text">{{ sync.last_error }}</span>
     {% endif %}
   </div>
   {% if not connection.elastic_url and request.user.can_admin %}<a href="{% url 'settings' %}">Configure connection →</a>

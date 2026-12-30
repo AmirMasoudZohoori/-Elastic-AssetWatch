@@ -58,6 +58,12 @@ Open the [local sign-in page](http://127.0.0.1:8000/login/) and enter the admini
 
 New datasets default to `@timestamp`, which measures event time. Late events can fall outside the lookback window. Choose `event.ingested` to track arrival time if your ingest pipeline populates it. For Syslog behind a shared relay or collector, choose a field that identifies the original device.
 
+## Troubleshoot a manual sync
+
+- **Sync now** queues a request for the worker. Use `./run.sh` to run the web app and worker against the same data directory. If you start them separately, set the same `ASSETWATCH_DATA_DIR` in both terminals.
+- The dashboard reports whether a request is waiting for the worker, which dataset is being checked, and the first error from the last run. **Datasets → Last check** has the result for each dataset.
+- The worker prints the scan type, Elasticsearch connection result, each dataset check, and a final summary. For a terminal-only run, stop the continuous worker and execute `.venv/bin/python manage.py sync_logs --once`. This exits with an error status if any check fails.
+
 ## Sync and alert behavior
 
 - The initial check uses the configured discovery lookback, which defaults to 168 hours. Later checks resume from the last successful check with a 10-minute overlap. After a longer interruption, the configured lookback limits how far the app searches back.

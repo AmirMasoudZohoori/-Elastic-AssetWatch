@@ -63,6 +63,48 @@ class MonitoringTests(TestCase):
         self.assertIsNone(Alert.objects.get().resolved_at)
         self.assertEqual(condition(self.monitor), "unknown")
 
+    def test_failed_dataset_is_logged_and_new_manual_request_stays_queued(self):
+        connection = Connection.objects.create(elastic_url="https://es.example")
+        requested = self.now - timedelta(seconds=10)
+        state = SyncState.objects.create(pk=1, requested_at=requested)
+        new_request = self.now + timedelta(seconds=10)
+
+        def fail(*args):
+            SyncState.objects.filter(pk=1).update(requested_at=new_request)
+            raise ElasticError("Service returned HTTP 403 (security_exception)")
+
+        self.elastic.observations.side_effect = fail
+        with patch("assetwatch.monitoring.elastic_client") as elastic_client, self.assertLogs("assetwatch.sync") as log:
+            elastic_client.return_value.__enter__.return_value = self.elastic
+            self.assertFalse(run_sync(connection, full_scan=True, requested_at=requested))
+        self.assertIn("Checking dataset 1/1", "\n".join(log.output))
+        self.assertIn("Windows Security: Service returned HTTP 403", "\n".join(log.output))
+        state.refresh_from_db()
+        self.assertEqual(state.requested_at, new_request)
+        self.assertIn("HTTP 403", state.last_error)
+        self.assertGreaterEqual(state.finished_at, state.started_at)
+        self.elastic.observations.side_effect = None
+        self.elastic.observations.return_value = []
+        with patch("assetwatch.monitoring.elastic_client") as elastic_client:
+            elastic_client.return_value.__enter__.return_value = self.elastic
+            self.assertTrue(run_sync(connection, full_scan=True, requested_at=new_request))
+        state.refresh_from_db()
+        self.assertIsNone(state.requested_at)
+        self.assertEqual(state.last_error, "")
+
+    def test_sync_once_returns_error_to_the_terminal(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from django.core.management import CommandError, call_command
+        from django.test import override_settings
+
+        Connection.objects.create(elastic_url="https://es.example")
+        with TemporaryDirectory() as directory, override_settings(DATA_DIR=Path(directory)):
+            with patch("assetwatch.management.commands.sync_logs.run_sync", return_value=False):
+                with self.assertRaisesRegex(CommandError, "Sync reported errors"):
+                    call_command("sync_logs", once=True)
+
     def test_manual_sync_rescans_history_and_imports_idempotently(self):
         dataset = Dataset.objects.create(name="Windows System", kind="agent", auto_import=True,
                                          last_success=self.now - timedelta(minutes=5))
@@ -178,6 +220,15 @@ class WebTests(TestCase):
         self.client.force_login(self.admin)
         self.assertEqual(self.client.get(reverse("accounts")).status_code, 200)
         self.assertEqual(self.client.get(reverse("settings")).status_code, 200)
+
+    def test_dashboard_explains_queued_sync_without_worker(self):
+        self.client.force_login(self.writer)
+        Connection.objects.create(elastic_url="https://es.example")
+        with self.assertLogs("assetwatch.sync", level="INFO") as log:
+            response = self.client.post(reverse("request_sync"), follow=True)
+        self.assertIn("Manual sync requested.", "\n".join(log.output))
+        self.assertContains(response, "Waiting for the sync worker")
+        self.assertIsNotNone(SyncState.objects.get(pk=1).requested_at)
 
     def test_tls_setting_is_saved_and_used_by_connection_test(self):
         self.client.force_login(self.admin)

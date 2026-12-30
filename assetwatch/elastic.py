@@ -22,6 +22,7 @@ def source_name_is_valid(value):
 class Elastic:
     def __init__(self, base_url, credential, verify=True):
         self.base_url = base_url.rstrip("/")
+        self.on_request = None
         self.session = requests.Session()
         self.session.trust_env = False
         self.session.verify = verify
@@ -30,6 +31,8 @@ class Elastic:
             self.session.headers["Authorization"] = f"ApiKey {credential}"
 
     def request(self, method, path, **kwargs):
+        if self.on_request:
+            self.on_request()
         try:
             response = self.session.request(
                 method, self.base_url + path, timeout=(5, 40), allow_redirects=False, **kwargs,

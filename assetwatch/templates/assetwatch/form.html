@@ -4,6 +4,7 @@
 <header class="page-head"><div><a class="back" href="{% url back %}">← {{ eyebrow }}</a><h1>{{ title }}</h1></div>
 {% if settings_page %}<form method="post" action="{% url 'test_connection' %}">{% csrf_token %}<button class="button">Test saved connection</button></form>{% endif %}</header>
 <section class="card form-card">
+  {% if form.instance.sync_error %}<p class="notice error">{{ form.instance.sync_error }}</p>{% endif %}
   {% if settings_page %}<p class="form-intro">Enter the Elasticsearch URL and a key with read access.</p>{% endif %}
   <form method="post" class="editor">{% csrf_token %}{{ form.as_div }}
     <div class="form-actions"><button class="button primary">Save changes</button><a class="button" href="{% url back %}">Back</a></div>

@@ -9,6 +9,12 @@ import requests
 from cryptography.fernet import InvalidToken
 
 
+SENDER_FIELDS = (
+    "host.name", "host.name.keyword", "log.syslog.hostname", "observer.hostname",
+    "observer.name", "observer.ip", "host.hostname", "host.ip", "log.source.address",
+)
+
+
 class ElasticError(Exception):
     def __init__(self, message, error_type=""):
         super().__init__(message)
@@ -82,8 +88,7 @@ class Elastic:
 
     def source_fields(self, source):
         index = quote(source, safe="-_.")
-        identity_fields = ("host.name", "host.name.keyword", "source.ip", "observer.hostname",
-                           "observer.name", "log.syslog.hostname", "agent.id")
+        identity_fields = (*SENDER_FIELDS, "source.ip", "agent.id")
         time_fields = ("@timestamp", "event.ingested")
         filter_fields = ("data_stream.dataset", "event.dataset", "event.dataset.keyword")
         report, _ = self.request("GET", f"/{index}/_field_caps", params={
@@ -124,7 +129,15 @@ class Elastic:
             "query": term or {"match_all": {}},
             "aggs": {
                 "with_timestamp": {"filter": {"exists": {"field": dataset.time_field}}},
-                "in_window": {"filter": time_range},
+                "in_window": {
+                    "filter": time_range,
+                    "aggs": {
+                        "sender_fields": {"filters": {"filters": {
+                            field: {"exists": {"field": field}}
+                            for field in SENDER_FIELDS if field != dataset.identity_field
+                        }}},
+                    },
+                },
             },
         })
         return result
@@ -136,8 +149,20 @@ class Elastic:
         stats = result["aggregations"]
         if not stats["with_timestamp"]["doc_count"]:
             raise ElasticError(f"Matching documents have no value for timestamp field {dataset.time_field}. Check the mapping or use @timestamp.")
-        if stats["in_window"]["doc_count"]:
-            raise ElasticError(f"Logs exist in the window, but no usable sender was found in {dataset.identity_field}. Check the sender field and its mapping.")
+        window = stats["in_window"]
+        if window["doc_count"]:
+            buckets = window.get("sender_fields", {}).get("buckets", {})
+            populated = [
+                f"{field} ({buckets[field]['doc_count']})"
+                for field in SENDER_FIELDS if buckets.get(field, {}).get("doc_count")
+            ]
+            message = f"Logs exist, but no usable sender was found in {dataset.identity_field}."
+            if populated:
+                message += " Fields with indexed values (log counts): " + ", ".join(populated) + "."
+                message += " In Edit, choose a stable field that identifies the original device."
+            else:
+                message += " Inspect a matching log for a sender field mapped as keyword or IP."
+            raise ElasticError(message)
 
     @staticmethod
     def _check_search(result):

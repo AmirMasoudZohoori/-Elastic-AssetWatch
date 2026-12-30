@@ -90,6 +90,9 @@ def sync_dataset(client, dataset, full_scan=False):
             f"Matching senders: {len(seen)}. Feeds added: {imported}."
             if seen else "No matching senders in the scan window. Check the index pattern, filter, and timestamp."
         )
+        if seen and not current.auto_import:
+            current.sync_note += " Auto-import is off. Review untracked senders in Discovery."
+            logger.info("%s: auto-import is off. Review untracked senders in Discovery.", current.name)
         current.save(update_fields=["last_success", "sync_error", "sync_note"])
         for monitor in monitors:
             monitor.dataset = current

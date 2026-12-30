@@ -78,7 +78,7 @@ class DatasetForm(forms.ModelForm):
             "name": "Use a unique display name for this log source, such as Windows Security.",
             "kind": "Choose how these logs are collected. This also labels any assets created by sync.",
             "index_pattern": "Enter an Elasticsearch index, alias, data stream, or wildcard such as logs-windows.*.",
-            "identity_field": "Use an aggregatable field identifying the sender, such as host.name or a Syslog device IP.",
+            "identity_field": "Use a stable keyword or IP field for the device. For Syslog, check log.syslog.hostname. A relay address may group multiple devices.",
             "time_field": "Use @timestamp for event time, or event.ingested if your pipeline records arrival time.",
             "filter_field": "Optional exact-match field, such as data_stream.dataset.",
             "filter_value": "Enter the exact indexed value, such as system.security. Leave both filter fields blank to scan the entire pattern.",

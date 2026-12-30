@@ -142,6 +142,29 @@ class MonitoringTests(TestCase):
         self.assertFalse(diagnostic)
         self.assertEqual(Asset.objects.count(), 2)
 
+    def test_syslog_missing_host_reports_fields_for_the_selected_dataset(self):
+        client = Elastic("https://elastic.example", "")
+        self.dataset.filter_field = "data_stream.dataset"
+        self.dataset.filter_value = "cisco_ios.log"
+        with patch.object(client, "request", side_effect=[
+            ({"id": "p1"}, {}),
+            ({"aggregations": {"assets": {"buckets": []}}}, {}),
+            ({"hits": {"total": {"value": 1}}, "aggregations": {
+                "with_timestamp": {"doc_count": 30},
+                "in_window": {"doc_count": 25, "sender_fields": {"buckets": {
+                    "log.syslog.hostname": {"doc_count": 24}, "observer.name": {"doc_count": 0},
+                }}},
+            }}, {}),
+            ({}, {}),
+        ]) as request:
+            with self.assertRaises(ElasticError) as error:
+                list(client.observations(self.dataset, self.now - timedelta(hours=1), self.now, True))
+        self.assertIn("log.syslog.hostname (24)", str(error.exception))
+        self.assertNotIn("observer.name", str(error.exception))
+        probe = request.call_args_list[2].kwargs["json"]
+        self.assertEqual(probe["query"], {"term": {"data_stream.dataset": "cisco_ios.log"}})
+        self.assertIn("range", probe["aggs"]["in_window"]["filter"])
+
     def test_empty_full_scan_reports_missing_timestamp_and_closes_current_pit(self):
         client = Elastic("https://elastic.example", "")
         with patch.object(client, "request", side_effect=[

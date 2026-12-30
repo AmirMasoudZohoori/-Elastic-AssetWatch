@@ -1,8 +1,8 @@
 {% extends "assetwatch/base.html" %}
 {% block title %}Datasets | AssetWatch{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Datasets</h1><p>Configure index patterns, sender identities, and inactivity thresholds</p></div>
-{% if request.user.can_write %}<a class="button primary" href="{% url 'dataset_new' %}">＋ New dataset</a>{% endif %}</header>
+<header class="page-head"><div><h1>Datasets</h1><p>Choose Elasticsearch sources and monitor their log delivery.</p></div>
+{% if request.user.can_write %}<div class="actions"><a class="button" href="{% url 'dataset_new' %}">Add manually</a><a class="button primary" href="{% url 'dataset_catalog' %}">Discover from Elasticsearch</a></div>{% endif %}</header>
 <section class="card table-card"><div class="scroll"><table>
 <thead><tr><th>Dataset</th><th>Index pattern</th><th>Identity and timestamp</th><th>Feeds</th><th>Latest log</th><th>Last check</th>{% if request.user.can_write %}<th>Actions</th>{% endif %}</tr></thead>
 <tbody>{% for dataset in page_obj %}<tr>

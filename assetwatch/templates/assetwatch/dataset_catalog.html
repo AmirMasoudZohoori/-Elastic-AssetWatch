@@ -1,0 +1,50 @@
+{% extends "assetwatch/base.html" %}
+{% block title %}Elasticsearch dataset discovery | AssetWatch{% endblock %}
+{% block content %}
+<header class="page-head"><div>
+  {% if source %}
+    <a class="back" href="{% url 'dataset_catalog' %}{% querystring source=None %}">← Elasticsearch sources</a>
+    <h1><bdi>{{ source }}</bdi></h1>
+    <p>Monitor the entire source or select an exact dataset value.</p>
+  {% else %}
+    <a class="back" href="{% url 'datasets' %}">← Datasets</a>
+    <h1>Discover Elasticsearch datasets</h1>
+    <p>Select a data stream, alias, or index to configure monitoring.</p>
+  {% endif %}
+</div></header>
+{% if not configured %}
+  <div class="notice">Save an Elasticsearch connection before discovering datasets.{% if request.user.can_admin %} <a href="{% url 'settings' %}">Open connection settings →</a>{% endif %}</div>
+{% elif error %}
+  <div class="notice error" role="alert">{{ error }}</div>
+{% elif source %}
+  {% if not time_field or not identity_field %}
+    <div class="notice">A timestamp or sender field could not be inferred. Review those fields before saving your selection.</div>
+  {% endif %}
+  <section class="card table-card">
+    <div class="section-head"><p>Dataset values come from the last seven days, up to 100 values per field.</p></div>
+    <div class="scroll"><table>
+      <thead><tr><th>Dataset</th><th>Elasticsearch filter field</th><th>Action</th></tr></thead>
+      <tbody>{% for option in options %}<tr>
+        <td><bdi>{{ option.value|default:"Entire source" }}</bdi></td><td><bdi>{{ option.field|default:"—" }}</bdi></td>
+        <td>{% if option.monitored %}<span class="pill active">Configured</span>{% else %}<a class="button" href="{{ option.url }}">Select</a>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+{% else %}
+  <section class="card table-card">
+    <form class="filters" method="get">
+      <div><input type="search" name="q" value="{{ q }}" aria-label="Search Elasticsearch sources" aria-describedby="source-search-help" placeholder="Search by name">
+      <small class="filter-help" id="source-search-help">Matches any part of an Elasticsearch source name.</small></div>
+      <button class="button">Search</button>
+    </form>
+    <div class="scroll"><table>
+      <thead><tr><th>Source</th><th>Type</th><th>Action</th></tr></thead>
+      <tbody>{% for item in page_obj %}<tr>
+        <td><a href="{% url 'dataset_catalog' %}{% querystring source=item.name page=None %}"><bdi>{{ item.name }}</bdi></a></td><td>{{ item.kind }}</td>
+        <td><a class="button" href="{% url 'dataset_catalog' %}{% querystring source=item.name page=None %}">View datasets</a></td>
+      </tr>{% empty %}<tr><td class="empty" colspan="3">No accessible sources match this search.</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% include "assetwatch/pagination.html" %}
+  </section>
+{% endif %}
+{% endblock %}

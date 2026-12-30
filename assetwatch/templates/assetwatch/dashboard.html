@@ -21,7 +21,7 @@
     {% endif %}
   </div>
   {% if not connection.elastic_url and request.user.can_admin %}<a href="{% url 'settings' %}">Configure connection →</a>
-  {% elif connection.elastic_url and not has_datasets and request.user.can_write %}<a href="{% url 'dataset_new' %}">Add dataset →</a>
+  {% elif connection.elastic_url and not has_datasets and request.user.can_write %}<a href="{% url 'dataset_catalog' %}">Discover datasets →</a>
   {% elif unimported_senders %}<a href="{% url 'discovery' %}">Review {{ unimported_senders }} discoveries →</a>{% endif %}
 </section>
 <div class="stats">

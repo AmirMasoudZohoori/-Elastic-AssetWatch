@@ -108,6 +108,19 @@ class MonitoringTests(TestCase):
         with elastic_client(connection) as client:
             self.assertIs(client.session.verify, False)
 
+    def test_discovery_lists_sources_without_backing_indices(self):
+        client = Elastic("https://elastic.example", "")
+        with patch.object(client, "request", return_value=({
+            "data_streams": [{"name": "logs-system.security-default"}],
+            "aliases": [{"name": "security-live"}],
+            "indices": [{"name": "legacy-events"}, {"name": ".ds-private"},
+                        {"name": "backing-index", "data_stream": "logs-system.security-default"}],
+        }, {})):
+            self.assertEqual(client.log_sources(), [
+                ("legacy-events", "Index"), ("logs-system.security-default", "Data stream"),
+                ("security-live", "Alias"),
+            ])
+
     def test_composite_continues_with_rotating_pit_and_closes_it(self):
         client = Elastic("https://elastic.example", "")
         response = Mock(side_effect=[
@@ -179,6 +192,39 @@ class WebTests(TestCase):
         self.assertNotContains(response, "Kibana")
         self.assertNotContains(self.client.get(reverse("asset_detail", args=[self.asset.pk])), "Fleet")
         self.assertContains(self.client.get(reverse("login")), 'data-theme="light"')
+
+    def test_select_discovered_dataset_without_typing_index_or_filter(self):
+        from html import unescape
+        from urllib.parse import parse_qs, urlsplit
+
+        connection = Connection.objects.create(elastic_url="https://es.example")
+        client = Mock()
+        source = "logs-system-default"
+        client.log_sources.return_value = [(source, "Data stream")]
+        client.source_fields.return_value = (["@timestamp"], ["host.name"], ["event.dataset"])
+        client.dataset_values.return_value = [("event.dataset", "system.security")]
+        catalog = reverse("dataset_catalog")
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(catalog).status_code, 403)
+        self.client.force_login(self.writer)
+        with patch("assetwatch.views.elastic_client") as elastic_client:
+            elastic_client.return_value.__enter__.return_value = client
+            self.assertContains(self.client.get(catalog), source)
+            results = self.client.get(catalog, {"source": source})
+        elastic_client.assert_called_with(connection)
+        self.assertContains(results, "system.security")
+        options = results.context["options"]
+        self.assertEqual(len(options), 2)
+        selected = self.client.get(unescape(options[1]["url"]))
+        form = selected.context["form"]
+        self.assertEqual(form["index_pattern"].value(), source)
+        self.assertEqual(form["filter_field"].value(), "event.dataset")
+        self.assertEqual(form["filter_value"].value(), "system.security")
+        self.assertEqual(form["identity_field"].value(), "host.name")
+        self.assertEqual(parse_qs(urlsplit(options[0]["url"]).query)["source"], [source])
+        data = {field.name: field.value() for field in form.visible_fields()}
+        self.assertRedirects(self.client.post(reverse("dataset_new"), data), reverse("datasets"))
+        self.assertTrue(Dataset.objects.filter(index_pattern=source, filter_value="system.security").exists())
 
     def test_form_fields_have_inline_help(self):
         from .forms import (

@@ -2,6 +2,7 @@ import csv
 from collections import Counter, defaultdict
 from datetime import timedelta
 from functools import wraps
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -9,12 +10,13 @@ from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, F, Max, OuterRef, Q
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .elastic import ElasticError, elastic_client
+from .elastic import ElasticError, elastic_client, source_name_is_valid
 from .forms import AccountCreateForm, AccountEditForm, AssetForm, ConnectionForm, DatasetForm, MonitorForm, SetAccountPasswordForm
 from .models import Alert, Asset, Connection, Dataset, Monitor, Observation, SyncState, User
 from .monitoring import close_alerts, condition
@@ -165,6 +167,43 @@ def datasets(request):
     return render(request, "assetwatch/datasets.html", {"page_obj": page(request, rows)})
 
 
+@role("write")
+def dataset_catalog(request):
+    connection = Connection.objects.filter(pk=1).exclude(elastic_url="").first()
+    query = request.GET.get("q", "").strip()
+    source = request.GET.get("source", "")
+    if source and not source_name_is_valid(source):
+        raise Http404
+    context = {"q": query, "source": source, "configured": bool(connection)}
+    if not connection:
+        return render(request, "assetwatch/dataset_catalog.html", context)
+    try:
+        with elastic_client(connection) as elastic:
+            if source:
+                times, senders, filters = elastic.source_fields(source)
+                values = elastic.dataset_values(source, times[0], filters) if times and filters else []
+            else:
+                sources = [{"name": name, "kind": label} for name, label in elastic.log_sources()
+                           if query.casefold() in name.casefold()]
+                context["page_obj"] = page(request, sources)
+                return render(request, "assetwatch/dataset_catalog.html", context)
+    except ElasticError as exc:
+        context["error"] = str(exc)
+    else:
+        already_monitored = set(Dataset.objects.filter(index_pattern=source).values_list("filter_field", "filter_value"))
+        options = [("", ""), *sorted(values, key=lambda row: (row[1].casefold(), row[0]))]
+        context["options"] = [{
+            "field": field, "value": value,
+            "monitored": (field, value) in already_monitored,
+            "url": reverse("dataset_new") + "?" + urlencode({
+                "source": source, "time": times[0] if times else "@timestamp",
+                "identity": senders[0] if senders else "host.name", "filter": field, "value": value,
+            }),
+        } for field, value in options]
+        context.update({"time_field": times[0] if times else "", "identity_field": senders[0] if senders else ""})
+    return render(request, "assetwatch/dataset_catalog.html", context)
+
+
 QUERY_FIELDS = {"kind", "index_pattern", "identity_field", "time_field", "filter_field", "filter_value", "discovery_hours"}
 
 
@@ -174,7 +213,20 @@ def dataset_edit(request, pk=None):
     with transaction.atomic():
         if pk and request.method == "POST":
             dataset = get_object_or_404(Dataset, pk=pk)
-        form = DatasetForm(request.POST if request.method == "POST" else None, instance=dataset)
+        initial = None
+        if not pk and request.method == "GET" and request.GET.get("source"):
+            source = request.GET["source"]
+            if not source_name_is_valid(source):
+                raise Http404
+            value = request.GET.get("value", "")[:250]
+            name = f"{source} / {value}" if value else source
+            initial = {
+                "name": name[:150], "kind": Asset.Kind.OTHER, "index_pattern": source,
+                "time_field": request.GET.get("time", "@timestamp"),
+                "identity_field": request.GET.get("identity", "host.name"),
+                "filter_field": request.GET.get("filter", ""), "filter_value": value,
+            }
+        form = DatasetForm(request.POST if request.method == "POST" else None, instance=dataset, initial=initial)
         if request.method == "POST" and form.is_valid():
             dataset = form.save(commit=False)
             query_changed = bool(QUERY_FIELDS.intersection(form.changed_data))

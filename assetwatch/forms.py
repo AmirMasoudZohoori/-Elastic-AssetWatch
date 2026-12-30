@@ -60,8 +60,10 @@ class ConnectionForm(forms.ModelForm):
 
 class DatasetForm(forms.ModelForm):
     threshold_minutes = forms.IntegerField(label="Inactivity threshold (minutes)", min_value=1, max_value=525600,
+                                           initial=Dataset._meta.get_field("threshold_minutes").get_default(),
                                            help_text="Default time without a log before an alert opens for a monitored sender.")
     discovery_hours = forms.IntegerField(label="Discovery lookback (hours)", min_value=1, max_value=8760,
+                                         initial=Dataset._meta.get_field("discovery_hours").get_default(),
                                          help_text="Hours of log history to scan on the first or a manually requested sync.")
 
     class Meta:
@@ -86,7 +88,7 @@ class DatasetForm(forms.ModelForm):
 
     def clean_index_pattern(self):
         pattern = self.cleaned_data["index_pattern"]
-        if not re.fullmatch(r"[a-zA-Z0-9_.*-]+(,[a-zA-Z0-9_.*-]+)*", pattern):
+        if not re.fullmatch(r"[\w.*-]+(,[\w.*-]+)*", pattern):
             raise forms.ValidationError("Enter one index pattern or several patterns separated by commas.")
         return pattern
 

@@ -15,6 +15,10 @@ class ElasticError(Exception):
         self.error_type = error_type
 
 
+def source_name_is_valid(value):
+    return bool(re.fullmatch(r"\w[\w.-]{0,249}", value))
+
+
 class Elastic:
     def __init__(self, base_url, credential, verify=True):
         self.base_url = base_url.rstrip("/")
@@ -56,6 +60,59 @@ class Elastic:
         if headers.get("X-Elastic-Product") != "Elasticsearch" or not re.match(r"^(9|[1-9][0-9]+)\.", version):
             raise ElasticError("The service must be Elasticsearch version 9 or later.")
         return version
+
+    def log_sources(self):
+        try:
+            catalog, _ = self.request("GET", "/_resolve/index/*", params={"expand_wildcards": "open"})
+        except ElasticError as exc:
+            if exc.error_type == "security_exception":
+                raise ElasticError("Dataset discovery requires view_index_metadata on the target sources.") from exc
+            raise
+        sources = {}
+        for collection, label in (("data_streams", "Data stream"), ("aliases", "Alias"), ("indices", "Index")):
+            for entry in catalog.get(collection, []):
+                name = entry["name"]
+                if entry.get("data_stream") or not source_name_is_valid(name):
+                    continue
+                sources.setdefault(name, label)
+        return sorted(sources.items())
+
+    def source_fields(self, source):
+        index = quote(source, safe="-_.")
+        identity_fields = ("host.name", "host.name.keyword", "source.ip", "observer.hostname",
+                           "observer.name", "log.syslog.hostname", "agent.id")
+        time_fields = ("@timestamp", "event.ingested")
+        filter_fields = ("data_stream.dataset", "event.dataset", "event.dataset.keyword")
+        report, _ = self.request("GET", f"/{index}/_field_caps", params={
+            "fields": ",".join((*time_fields, *identity_fields, *filter_fields)),
+        })
+        fields = report["fields"]
+
+        def supports(field, types):
+            spec = fields.get(field, {})
+            return spec and all(kind in types and item.get("aggregatable") and item.get("searchable")
+                                for kind, item in spec.items())
+
+        times = [field for field in time_fields if supports(field, {"date", "date_nanos"})]
+        senders = [field for field in identity_fields if supports(field, {"keyword", "constant_keyword", "ip", "wildcard"})]
+        filters = [field for field in filter_fields if supports(field, {"keyword", "constant_keyword"})]
+        if "event.dataset" in filters and "event.dataset.keyword" in filters:
+            filters.remove("event.dataset.keyword")
+        return times, senders, filters
+
+    def dataset_values(self, source, timestamp, fields):
+        index = quote(source, safe="-_.")
+        result, _ = self.request("POST", f"/{index}/_search", params={"allow_partial_search_results": "false"}, json={
+            "size": 0, "track_total_hits": False, "timeout": "30s",
+            "query": {"range": {timestamp: {"gte": "now-7d", "lte": "now"}}},
+            "aggs": {field: {"terms": {"field": field, "size": 100}} for field in fields},
+        })
+        self._check_search(result)
+        return [
+            (field, bucket["key"])
+            for field in fields for bucket in result["aggregations"][field]["buckets"]
+            if isinstance(bucket["key"], str) and bucket["key"].strip() and len(bucket["key"]) <= 250
+        ]
 
     def _empty_search_probe(self, dataset, pit_id, term, time_range):
         result, _ = self.request("POST", "/_search", params={"allow_partial_search_results": "false"}, json={

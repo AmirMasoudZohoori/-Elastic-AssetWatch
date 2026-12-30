@@ -21,6 +21,7 @@ urlpatterns = [
     path("assets/<int:asset_pk>/datasets/new/", views.monitor_edit, name="monitor_new"),
     path("assets/<int:asset_pk>/datasets/<int:pk>/edit/", views.monitor_edit, name="monitor_edit"),
     path("datasets/", views.datasets, name="datasets"),
+    path("datasets/discover/", views.dataset_catalog, name="dataset_catalog"),
     path("datasets/new/", views.dataset_edit, name="dataset_new"),
     path("datasets/<int:pk>/edit/", views.dataset_edit, name="dataset_edit"),
     path("coverage/", views.coverage, name="coverage"),

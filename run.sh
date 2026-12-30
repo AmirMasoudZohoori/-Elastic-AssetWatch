@@ -106,7 +106,14 @@ web_pid=$!
 echo "AssetWatch LAN: http://$lan_ip:$port/login/"
 echo "This server: http://127.0.0.1:$port/login/"
 echo "Press Ctrl+C to stop the web server and sync worker."
-while kill -0 "$web_pid" 2>/dev/null && kill -0 "$sync_pid" 2>/dev/null; do
+while kill -0 "$web_pid" 2>/dev/null; do
+    if ! kill -0 "$sync_pid" 2>/dev/null; then
+        wait "$sync_pid" || true
+        echo "Sync worker stopped; restarting in 10 seconds." >&2
+        sleep 10
+        .venv/bin/python -u manage.py sync_logs &
+        sync_pid=$!
+    fi
     sleep 1
 done
 

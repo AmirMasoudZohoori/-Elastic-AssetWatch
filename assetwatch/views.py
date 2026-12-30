@@ -382,6 +382,8 @@ def settings_view(request):
                 elif form.cleaned_data["elastic_key"]:
                     connection.credential(form.cleaned_data["elastic_key"])
                 connection.save()
+                if connection.elastic_url and connection.enabled:
+                    SyncState.objects.update_or_create(pk=1, defaults={"requested_at": timezone.now()})
                 if "elastic_url" in changes:
                     Dataset.objects.update(query_revision=F("query_revision") + 1, last_success=None, sync_error="", sync_note="")
                     Monitor.objects.update(last_seen=None, checked_at=None, created_at=timezone.now())
@@ -406,6 +408,9 @@ def test_connection(request):
         with elastic_client(connection) as elastic:
             version = elastic.version()
             messages.success(request, f"Connected to Elasticsearch {version}.")
+            if not Dataset.objects.exists():
+                Connection.objects.filter(pk=1).update(enabled=True)
+                SyncState.objects.update_or_create(pk=1, defaults={"requested_at": timezone.now()})
     except ElasticError as exc:
         messages.error(request, str(exc))
     return redirect("settings")
@@ -416,8 +421,6 @@ def test_connection(request):
 def request_sync(request):
     if not Connection.objects.filter(pk=1).exclude(elastic_url="").exists():
         messages.error(request, "Configure the Elasticsearch connection first.")
-    elif not Dataset.objects.filter(enabled=True).exists():
-        messages.error(request, "Enable at least one dataset before syncing.")
     else:
         SyncState.objects.update_or_create(pk=1, defaults={"requested_at": timezone.now()})
         logger.info("Manual sync requested.")

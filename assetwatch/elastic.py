@@ -6,12 +6,14 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from cryptography.fernet import InvalidToken
 
 
 SENDER_FIELDS = (
     "host.name", "host.name.keyword", "log.syslog.hostname", "observer.hostname",
-    "observer.name", "observer.ip", "host.hostname", "host.ip", "log.source.address",
+    "observer.name", "observer.ip", "host.hostname", "host.ip", "agent.name", "agent.name.keyword", "log.source.address",
 )
 
 
@@ -29,8 +31,15 @@ class Elastic:
     def __init__(self, base_url, credential, verify=True):
         self.base_url = base_url.rstrip("/")
         self.on_request = None
+        self.sender_details = {}
         self.session = requests.Session()
         self.session.trust_env = False
+        retry = Retry(total=2, connect=2, read=2, status=2, backoff_factor=1,
+                      status_forcelist=(429, 502, 503, 504),
+                      allowed_methods=frozenset({'GET'}), raise_on_status=False,
+                      respect_retry_after_header=False)
+        for scheme in ('http://', 'https://'):
+            self.session.mount(scheme, HTTPAdapter(max_retries=retry))
         self.session.verify = verify
         self.session.headers.update({"Accept": "application/json"})
         if credential:
@@ -170,6 +179,7 @@ class Elastic:
             raise ElasticError("The search returned incomplete results. Kept the previous delivery status.")
 
     def observations(self, dataset, start, end, diagnose=False):
+        self.sender_details = {}
         time_range = {"range": {dataset.time_field: {"gte": start.isoformat(), "lte": end.isoformat()}}}
         filters = [time_range, {"exists": {"field": dataset.identity_field}}]
         term = {"term": {dataset.filter_field: dataset.filter_value}} if dataset.filter_value else None
@@ -197,6 +207,7 @@ class Elastic:
                     "query": {"bool": {"filter": filters}},
                     "aggs": {"assets": {"composite": composite, "aggs": {
                         "last": {"max": {"field": dataset.time_field}},
+                        "sample": {"top_hits": {"size": 1, "sort": [{dataset.time_field: "desc"}], "_source": {"includes": ["host.name", "host.hostname", "host.ip", "observer.name", "observer.hostname", "observer.ip", "agent.name", "log.syslog.hostname"]}}},
                     }}},
                 })
                 pit_id = result.get("pit_id", pit_id)
@@ -205,6 +216,9 @@ class Elastic:
                 for bucket in groups["buckets"]:
                     identity = str(bucket["key"]["identity"])
                     if 0 < len(identity) <= 255:
+                        hits = bucket.get("sample", {}).get("hits", {}).get("hits", [])
+                        if hits:
+                            self.sender_details[identity] = hits[0].get("_source") or {}
                         yield identity, datetime.fromtimestamp(bucket["last"]["value"] / 1000, tz=timezone.utc)
                 if diagnose and "after" not in composite and not groups["buckets"]:
                     probe = self._empty_search_probe(dataset, pit_id, term, time_range)

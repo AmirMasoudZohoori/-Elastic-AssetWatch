@@ -20,6 +20,7 @@ class MonitoringTests(TestCase):
         )
         self.elastic = Mock()
         self.elastic.version.return_value = "9.0.0"
+        self.elastic.log_sources.return_value = []
 
     def test_asset_can_have_silent_datasets_and_recover(self):
         fresh = self.now - timedelta(minutes=1)
@@ -352,3 +353,39 @@ class WebTests(TestCase):
         for _ in range(2):
             self.assertRedirects(self.client.post(address, {"asset": self.asset.pk}), reverse("asset_detail", args=[self.asset.pk]))
         self.assertEqual(Monitor.objects.get().identity, "192.0.2.1")
+
+class BootstrapTests(TestCase):
+    def test_empty_inventory_bootstraps_and_imports(self):
+        client = Mock()
+        client.version.return_value = '9.6.0'
+        client.log_sources.return_value = [('logs-test-default', 'Data stream')]
+        client.source_fields.return_value = (['@timestamp'], ['host.name'], [])
+        client.observations.return_value = [('device-1', timezone.now())]
+        connection = Connection.objects.create(elastic_url='https://es.example')
+        with patch('assetwatch.monitoring.elastic_client') as factory:
+            factory.return_value.__enter__.return_value = client
+            self.assertTrue(run_sync(connection))
+            self.assertTrue(run_sync(connection))
+        self.assertEqual(Dataset.objects.count(), 1)
+        self.assertEqual(Monitor.objects.count(), 1)
+
+    def test_disabled_inventory_is_not_reenabled(self):
+        Dataset.objects.create(name='disabled', kind='other', enabled=False)
+        connection = Connection.objects.create(elastic_url='https://es.example')
+        with patch('assetwatch.monitoring.elastic_client') as factory:
+            client = factory.return_value.__enter__.return_value
+            self.assertFalse(run_sync(connection))
+            client.log_sources.assert_not_called()
+        self.assertFalse(Dataset.objects.get().enabled)
+
+    def test_sender_metadata_and_cross_dataset_deduplication(self):
+        client = Mock()
+        client.observations.return_value = [('server01', timezone.now())]
+        client.sender_details = {'server01': {'host': {'name': 'server01', 'ip': ['10.0.0.10']}}}
+        first = Dataset.objects.create(name='first', kind='other', auto_import=True)
+        second = Dataset.objects.create(name='second', kind='other', auto_import=True)
+        sync_dataset(client, first)
+        sync_dataset(client, second)
+        self.assertEqual(Asset.objects.count(), 1)
+        self.assertEqual(Asset.objects.get().address, '10.0.0.10')
+        self.assertEqual(Monitor.objects.count(), 2)

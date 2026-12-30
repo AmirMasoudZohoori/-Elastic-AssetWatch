@@ -4,18 +4,10 @@
 <header class="page-head"><div><a class="back" href="{% url 'assets' %}">← Assets</a><h1><bdi>{{ asset.name }}</bdi></h1>
 <p>{{ asset.get_kind_display }} · {{ receiving }} of {{ total }} datasets receiving logs{% if not asset.active %} · Monitoring paused{% endif %}</p></div>
 {% if request.user.can_write %}<div class="actions"><a class="button" href="{% url 'asset_edit' asset.pk %}">Edit asset</a><a class="button primary" href="{% url 'monitor_new' asset.pk %}">＋ Add dataset monitor</a></div>{% endif %}</header>
-<div class="split detail-split">
+<div class="asset-information">
   <section class="card box"><div class="section-head"><h2>Asset details</h2></div>
     <dl><div><dt>Address</dt><dd><bdi>{{ asset.address|default:"—" }}</bdi></dd></div><div><dt>Location</dt><dd>{{ asset.location|default:"—" }}</dd></div>
       <div><dt>Technical owner</dt><dd>{{ asset.owner|default:"—" }}</dd></div><div><dt>Notes</dt><dd>{{ asset.notes|default:"—"|linebreaksbr }}</dd></div></dl>
-  </section>
-  <section class="card box"><div class="section-head"><h2>Fleet agent health</h2></div>
-    {% if asset.fleet_id %}
-    <dl><div><dt>Fleet agent ID</dt><dd><bdi>{{ asset.fleet_id }}</bdi></dd></div>
-    <div><dt>Last reported status</dt><dd><bdi>{{ fleet.status|default:"—" }}</bdi></dd></div>
-    <div><dt>Last check-in</dt><dd><bdi>{{ fleet.last_checkin|date:"Y/m/d H:i:s"|default:"—" }}</bdi></dd></div>
-    <div><dt>Last Fleet sync</dt><dd><bdi>{{ sync.fleet_success|date:"Y/m/d H:i:s"|default:"—" }}</bdi>{% if sync.fleet_error %}<p class="error-text">{{ sync.fleet_error }}</p>{% endif %}</dd></div></dl>
-    {% else %}<p class="empty">This asset has no linked Fleet agent.</p>{% endif %}
   </section>
 </div>
 <section class="card table-card">

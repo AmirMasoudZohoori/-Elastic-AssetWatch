@@ -119,7 +119,7 @@ select { max-width: 240px; }
 .editor { display: grid; gap: 13px; }
 .editor label { display: inline-block; margin-bottom: 4px; font-weight: 700; }
 .editor input:not([type=checkbox]), .editor textarea, .editor select { display: block; max-width: none; width: 100%; }
-.editor input[type=url], .editor input[type=email], .editor input[type=password], .editor input[type=number], .editor #id_index_pattern, .editor #id_identity_field, .editor #id_time_field, .editor #id_filter_field, .editor #id_filter_value, .editor #id_identity, .editor #id_fleet_id, .editor #id_ca_pem, .editor #id_elastic_key, .editor #id_kibana_key { direction: ltr; text-align: left; }
+.editor input[type=url], .editor input[type=email], .editor input[type=password], .editor input[type=number], .editor #id_index_pattern, .editor #id_identity_field, .editor #id_time_field, .editor #id_filter_field, .editor #id_filter_value, .editor #id_identity, .editor #id_ca_pem, .editor #id_elastic_key { direction: ltr; text-align: left; }
 .editor input[type=checkbox] { accent-color: var(--mint); }
 .helptext, .errorlist { margin: 4px 0; color: var(--muted); font-size: .8rem; }
 .errorlist, .error-text { color: var(--danger); }
@@ -206,3 +206,4 @@ dd { margin: 0; overflow-wrap: anywhere; }
 [data-theme="light"] textarea { background: #f9fbfd; border-color: #a7b6c8; }
 [data-theme="light"] .notice.error { background: #fce8ec; border-color: #dfafb9; color: var(--danger); }
 [data-theme="light"] .auth-shell { background: radial-gradient(ellipse at 75% 20%, #d8edea, transparent 53%), var(--bg); }
+.asset-information { margin-bottom: 16px; }

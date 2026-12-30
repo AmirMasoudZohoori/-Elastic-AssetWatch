@@ -27,23 +27,21 @@ class User(AbstractUser):
 
 class Connection(models.Model):
     elastic_url = models.URLField(max_length=500, blank=True)
-    kibana_url = models.URLField(max_length=500, blank=True)
     elastic_secret = models.TextField(blank=True, editable=False)
-    kibana_secret = models.TextField(blank=True, editable=False)
     ca_pem = models.TextField(blank=True)
+    skip_tls_verification = models.BooleanField(default=False)
     interval_minutes = models.PositiveIntegerField(default=5)
     enabled = models.BooleanField(default=False)
 
-    def credential(self, service, value=None):
-        field = f"{service}_secret"
+    def credential(self, value=None):
         key = base64.urlsafe_b64encode(hashlib.sha256(
             ("assetwatch-credentials:" + settings.SECRET_KEY).encode()
         ).digest())
         cipher = Fernet(key)
         if value is not None:
-            setattr(self, field, cipher.encrypt(value.encode()).decode() if value else "")
+            self.elastic_secret = cipher.encrypt(value.encode()).decode() if value else ""
             return
-        stored = getattr(self, field)
+        stored = self.elastic_secret
         return cipher.decrypt(stored.encode()).decode() if stored else ""
 
 
@@ -59,7 +57,8 @@ class Asset(models.Model):
     owner = models.CharField(max_length=200, blank=True)
     location = models.CharField(max_length=200, blank=True)
     notes = models.TextField(blank=True)
-    fleet_id = models.CharField(max_length=255, null=True, blank=True, unique=True)
+    # Preserve agent IDs recorded on existing assets.
+    fleet_id = models.CharField(max_length=255, null=True, blank=True, unique=True, editable=False)
     active = models.BooleanField(default=True)
 
     class Meta:
@@ -100,14 +99,6 @@ class Observation(models.Model):
         constraints = [models.UniqueConstraint(fields=["dataset", "identity"], name="observation_key")]
 
 
-class FleetAgent(models.Model):
-    agent_id = models.CharField(max_length=255, unique=True)
-    hostname = models.CharField(max_length=200)
-    status = models.CharField(max_length=40)
-    last_checkin = models.DateTimeField(null=True)
-    observed_at = models.DateTimeField()
-
-
 class Monitor(models.Model):
     asset = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="monitors")
     dataset = models.ForeignKey(Dataset, on_delete=models.PROTECT, related_name="monitors")
@@ -146,6 +137,4 @@ class SyncState(models.Model):
     requested_at = models.DateTimeField(null=True)
     started_at = models.DateTimeField(null=True)
     finished_at = models.DateTimeField(null=True)
-    fleet_success = models.DateTimeField(null=True)
-    fleet_error = models.TextField(blank=True)
     summary = models.TextField(blank=True)

@@ -9,15 +9,15 @@ from django.contrib.auth.forms import AdminPasswordChangeForm
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Count, F, Max, Q
+from django.db.models import Count, Exists, F, Max, OuterRef, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .elastic import ElasticError, clients
+from .elastic import ElasticError, elastic_client
 from .forms import AccountCreateForm, AccountEditForm, AssetForm, ConnectionForm, DatasetForm, MonitorForm
-from .models import Alert, Asset, Connection, Dataset, FleetAgent, Monitor, Observation, SyncState, User
+from .models import Alert, Asset, Connection, Dataset, Monitor, Observation, SyncState, User
 from .monitoring import close_alerts, condition
 
 STATUS = {"active": "Receiving", "silent": "Log delivery stopped", "never": "No logs received",
@@ -125,7 +125,6 @@ def assets(request):
 @login_required
 def asset_detail(request, pk):
     asset = get_object_or_404(Asset, pk=pk)
-    fleet = FleetAgent.objects.filter(agent_id=asset.fleet_id).first() if asset.fleet_id else None
     ctx = sync_context()
     rows = []
     for monitor in asset.monitors.select_related("dataset", "asset").order_by("dataset__name"):
@@ -133,7 +132,7 @@ def asset_detail(request, pk):
         rows.append((monitor, status, STATUS[status]))
     total = sum(status != "paused" for _, status, _ in rows)
     return render(request, "assetwatch/detail.html", {
-        **ctx, "asset": asset, "rows": rows, "fleet": fleet, "total": total,
+        **ctx, "asset": asset, "rows": rows, "total": total,
         "receiving": sum(status == "active" for _, status, _ in rows),
     })
 
@@ -226,52 +225,33 @@ def monitor_edit(request, asset_pk, pk=None):
 @login_required
 def discovery(request):
     query = request.GET.get("q", "").strip()
-    tab = "fleet" if request.GET.get("tab") == "fleet" else "logs"
-    if tab == "fleet":
-        rows = FleetAgent.objects.exclude(agent_id__in=Asset.objects.exclude(fleet_id=None).values("fleet_id"))
-        rows = rows.filter(Q(hostname__icontains=query) | Q(agent_id__icontains=query)).order_by("hostname", "pk")
-    else:
-        from django.db.models import Exists, OuterRef
-        tracked = Monitor.objects.filter(dataset_id=OuterRef("dataset_id"), identity=OuterRef("identity"))
-        rows = Observation.objects.filter(dataset__enabled=True).annotate(tracked=Exists(tracked)).filter(tracked=False)
-        rows = rows.filter(Q(identity__icontains=query) | Q(dataset__name__icontains=query))
-        rows = rows.select_related("dataset").order_by("-last_seen", "pk")
+    tracked = Monitor.objects.filter(dataset_id=OuterRef("dataset_id"), identity=OuterRef("identity"))
+    rows = Observation.objects.filter(dataset__enabled=True).annotate(tracked=Exists(tracked)).filter(tracked=False)
+    rows = rows.filter(Q(identity__icontains=query) | Q(dataset__name__icontains=query))
+    rows = rows.select_related("dataset").order_by("-last_seen", "pk")
     return render(request, "assetwatch/discovery.html", {
-        "tab": tab, "q": query, "page_obj": page(request, rows), "assets": Asset.objects.all() if request.user.can_write else [],
+        "q": query, "page_obj": page(request, rows), "assets": Asset.objects.all() if request.user.can_write else [],
     })
 
 
 @role("write")
 @require_POST
-def import_discovery(request, tab, pk):
+def import_discovery(request, pk):
     with transaction.atomic():
         asset_id = request.POST.get("asset", "")
         asset = get_object_or_404(Asset, pk=int(asset_id)) if asset_id.isdecimal() else None
-        if tab == "fleet":
-            candidate = get_object_or_404(FleetAgent, pk=pk)
-            already = Asset.objects.filter(fleet_id=candidate.agent_id).first()
-            if already:
-                return redirect("asset_detail", already.pk)
-            if asset and asset.fleet_id:
-                messages.error(request, "The selected asset already has a Fleet agent.")
-                return redirect("asset_detail", asset.pk)
-            if not asset:
-                asset = Asset(name=candidate.hostname, kind=Asset.Kind.AGENT)
-            asset.fleet_id = candidate.agent_id
-            asset.save()
-        else:
-            candidate = get_object_or_404(Observation.objects.select_related("dataset"), pk=pk, dataset__enabled=True)
-            existing = Monitor.objects.filter(dataset=candidate.dataset, identity=candidate.identity).first()
-            if existing and not asset:
-                return redirect("asset_detail", existing.asset_id)
-            if not asset:
-                asset = Asset.objects.create(name=candidate.identity[:200], kind=candidate.dataset.kind)
-            monitor, created = Monitor.objects.get_or_create(
-                asset=asset, dataset=candidate.dataset, defaults={"identity": candidate.identity},
-            )
-            if not created and monitor.identity != candidate.identity:
-                messages.error(request, "This asset already has a different identity for this dataset. Edit the existing monitor to change it.")
-                return redirect("asset_detail", asset.pk)
+        candidate = get_object_or_404(Observation.objects.select_related("dataset"), pk=pk, dataset__enabled=True)
+        existing = Monitor.objects.filter(dataset=candidate.dataset, identity=candidate.identity).first()
+        if existing and not asset:
+            return redirect("asset_detail", existing.asset_id)
+        if not asset:
+            asset = Asset.objects.create(name=candidate.identity[:200], kind=candidate.dataset.kind)
+        monitor, created = Monitor.objects.get_or_create(
+            asset=asset, dataset=candidate.dataset, defaults={"identity": candidate.identity},
+        )
+        if not created and monitor.identity != candidate.identity:
+            messages.error(request, "This asset already has a different identity for this dataset. Edit the existing monitor to change it.")
+            return redirect("asset_detail", asset.pk)
     messages.success(request, "Asset linked to inventory.")
     return redirect("asset_detail", asset.pk)
 
@@ -331,20 +311,16 @@ def settings_view(request):
             if form.is_valid():
                 connection = form.save(commit=False)
                 changes = set(form.changed_data)
-                for service in ("elastic", "kibana"):
-                    if form.cleaned_data[f"clear_{service}_key"]:
-                        connection.credential(service, "")
-                    elif form.cleaned_data[f"{service}_key"]:
-                        connection.credential(service, form.cleaned_data[f"{service}_key"])
+                if form.cleaned_data["clear_elastic_key"]:
+                    connection.credential("")
+                elif form.cleaned_data["elastic_key"]:
+                    connection.credential(form.cleaned_data["elastic_key"])
                 connection.save()
                 if "elastic_url" in changes:
                     Dataset.objects.update(query_revision=F("query_revision") + 1, last_success=None, sync_error="")
                     Monitor.objects.update(last_seen=None, checked_at=None, created_at=timezone.now())
                     Observation.objects.all().delete()
                     close_alerts(Monitor.objects.all(), "changed")
-                if changes & {"kibana_url", "kibana_key", "clear_kibana_key", "ca_pem"}:
-                    FleetAgent.objects.all().delete()
-                    SyncState.objects.filter(pk=1).update(fleet_success=None, fleet_error="")
                 messages.success(request, "Connection settings saved.")
                 return redirect("settings")
     else:
@@ -361,12 +337,9 @@ def test_connection(request):
         messages.error(request, "Save the Elasticsearch URL first.")
         return redirect("settings")
     try:
-        with clients(connection) as (elastic, kibana):
+        with elastic_client(connection) as elastic:
             version = elastic.version()
             messages.success(request, f"Connected to Elasticsearch {version}.")
-            if kibana:
-                kibana.request("GET", "/api/fleet/agents", params={"page": 1, "perPage": 1})
-                messages.success(request, "Fleet read access verified.")
     except ElasticError as exc:
         messages.error(request, str(exc))
     return redirect("settings")

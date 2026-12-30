@@ -3,8 +3,8 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from .elastic import ElasticError, clients, parse_date
-from .models import Alert, Connection, Dataset, FleetAgent, Monitor, Observation, SyncState
+from .elastic import ElasticError, elastic_client
+from .models import Alert, Dataset, Monitor, Observation, SyncState
 
 
 def interval_for(monitor):
@@ -75,30 +75,6 @@ def sync_dataset(client, dataset):
     return True
 
 
-def sync_fleet(client, connection):
-    now = timezone.now()
-    agents = {}
-    for item in client.agents():
-        key = item["id"]
-        host = (item.get("local_metadata") or {}).get("host") or {}
-        agents[key] = FleetAgent(
-            agent_id=key, hostname=(host.get("hostname") or host.get("name") or key)[:200],
-            status=item["status"], last_checkin=parse_date(item.get("last_checkin")), observed_at=now,
-        )
-    with transaction.atomic():
-        current = Connection.objects.get(pk=connection.pk)
-        if (current.kibana_url, current.kibana_secret, current.ca_pem) != (
-            connection.kibana_url, connection.kibana_secret, connection.ca_pem,
-        ):
-            return
-        FleetAgent.objects.bulk_create(
-            agents.values(), update_conflicts=True, unique_fields=["agent_id"],
-            update_fields=["hostname", "status", "last_checkin", "observed_at"], batch_size=500,
-        )
-        FleetAgent.objects.exclude(observed_at=now).delete()
-        SyncState.objects.filter(pk=1).update(fleet_success=now, fleet_error="")
-
-
 def run_sync(connection):
     state, _ = SyncState.objects.get_or_create(pk=1)
     started = timezone.now()
@@ -112,7 +88,7 @@ def run_sync(connection):
         return str(exc) if isinstance(exc, ElasticError) else "Unable to process the service response or connection settings."
 
     try:
-        with clients(connection) as (elastic, kibana):
+        with elastic_client(connection) as elastic:
             try:
                 elastic.version()
             except expected_errors as exc:
@@ -125,14 +101,6 @@ def run_sync(connection):
                         succeeded += int(sync_dataset(elastic, dataset))
                     except expected_errors as exc:
                         Dataset.objects.filter(pk=dataset.pk, query_revision=dataset.query_revision).update(sync_error=describe(exc))
-            if kibana:
-                try:
-                    sync_fleet(kibana, connection)
-                except expected_errors as exc:
-                    if Connection.objects.filter(pk=connection.pk, kibana_url=connection.kibana_url,
-                                                 kibana_secret=connection.kibana_secret, ca_pem=connection.ca_pem).exists():
-                        SyncState.objects.filter(pk=1).update(fleet_error=describe(exc))
-                    errors.append("Fleet error")
     except expected_errors as exc:
         errors.append(describe(exc))
         for dataset in datasets:

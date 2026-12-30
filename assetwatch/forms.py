@@ -1,5 +1,6 @@
 import re
 import ssl
+from urllib.parse import urlsplit
 
 from cryptography import x509
 from django import forms
@@ -11,31 +12,28 @@ from .models import Asset, Connection, Dataset, Monitor, User
 class ConnectionForm(forms.ModelForm):
     elastic_key = forms.CharField(label="Elasticsearch API key", required=False, widget=forms.PasswordInput,
                                   help_text="Enter the encoded value. Leave it blank to keep the current key.")
-    kibana_key = forms.CharField(label="Kibana API key", required=False, widget=forms.PasswordInput)
     clear_elastic_key = forms.BooleanField(label="Clear Elasticsearch API key", required=False)
-    clear_kibana_key = forms.BooleanField(label="Clear Kibana API key", required=False)
     interval_minutes = forms.IntegerField(label="Sync interval (minutes)", min_value=1, max_value=1440)
 
     class Meta:
         model = Connection
-        fields = ["elastic_url", "elastic_key", "clear_elastic_key", "kibana_url", "kibana_key",
-                  "clear_kibana_key", "ca_pem", "interval_minutes", "enabled"]
-        labels = {"elastic_url": "Elasticsearch URL", "kibana_url": "Kibana or space URL",
-                  "ca_pem": "Private CA certificate (PEM)", "enabled": "Scheduled sync"}
+        fields = ["elastic_url", "elastic_key", "clear_elastic_key", "ca_pem",
+                  "skip_tls_verification", "interval_minutes", "enabled"]
+        labels = {"elastic_url": "Elasticsearch URL", "ca_pem": "Private CA certificate (PEM)",
+                  "skip_tls_verification": "Skip TLS certificate verification", "enabled": "Scheduled sync"}
+        help_texts = {"skip_tls_verification": "Use only for testing. This skips certificate and hostname checks."}
         widgets = {"ca_pem": forms.Textarea(attrs={"rows": 3})}
 
     def clean(self):
         data = super().clean()
-        for service in ("elastic", "kibana"):
-            url = data.get(f"{service}_url")
-            if url:
-                from urllib.parse import urlsplit
-                parsed = urlsplit(url)
-                if parsed.scheme not in ("http", "https") or parsed.username or parsed.password or parsed.query or parsed.fragment:
-                    self.add_error(f"{service}_url", "Enter an HTTP(S) URL without credentials, a query string, or a fragment.")
-            key = data.get(f"{service}_key")
-            if key and (not re.fullmatch(r"[a-zA-Z0-9_+/=-]{1,2048}", key) or data.get(f"clear_{service}_key")):
-                self.add_error(f"{service}_key", "Enter a valid encoded API key and uncheck the clear option.")
+        url = data.get("elastic_url")
+        if url:
+            parsed = urlsplit(url)
+            if parsed.scheme not in ("http", "https") or parsed.username or parsed.password or parsed.query or parsed.fragment:
+                self.add_error("elastic_url", "Enter an HTTP(S) URL without credentials, a query string, or a fragment.")
+        key = data.get("elastic_key")
+        if key and (not re.fullmatch(r"[a-zA-Z0-9_+/=-]{1,2048}", key) or data.get("clear_elastic_key")):
+            self.add_error("elastic_key", "Enter a valid encoded API key and uncheck the clear option.")
         if data.get("enabled") and not data.get("elastic_url"):
             self.add_error("elastic_url", "An Elasticsearch URL is required for syncing.")
         return data
@@ -85,14 +83,11 @@ class DatasetForm(forms.ModelForm):
 class AssetForm(forms.ModelForm):
     class Meta:
         model = Asset
-        fields = ["name", "kind", "address", "location", "owner", "fleet_id", "notes", "active"]
+        fields = ["name", "kind", "address", "location", "owner", "notes", "active"]
         labels = {"name": "Asset name", "kind": "Collection type", "address": "Address or IP",
-                  "location": "Location", "owner": "Technical owner", "fleet_id": "Fleet agent ID",
+                  "location": "Location", "owner": "Technical owner",
                   "notes": "Notes", "active": "Asset enabled"}
         widgets = {"notes": forms.Textarea(attrs={"rows": 4})}
-
-    def clean_fleet_id(self):
-        return self.cleaned_data["fleet_id"] or None
 
 
 class MonitorForm(forms.ModelForm):

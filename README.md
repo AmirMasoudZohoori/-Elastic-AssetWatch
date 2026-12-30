@@ -1,6 +1,6 @@
 # Elastic AssetWatch
 
-AssetWatch monitors log delivery in **Elasticsearch 9.0.0 and later**. Each monitored feed pairs an asset with an expected dataset, an exact sender identity, and an inactivity threshold. The asset page displays Kibana Fleet agent health separately. A domain controller can have an online agent while only two of its five expected datasets are receiving logs.
+AssetWatch monitors log delivery in **Elasticsearch 9.0.0 and later**. Each monitored feed pairs an asset with an expected dataset, an exact sender identity, and an inactivity threshold.
 
 ## Run on your network
 
@@ -20,7 +20,7 @@ ASSETWATCH_LAN_IP=192.168.1.20 ASSETWATCH_PORT=8080 ./run.sh
 
 TCP port 8000 is the default. If a host firewall blocks access, allow that port from the intended client network. The launcher serves HTTP on the selected network address and loopback. For public access, use the HTTPS deployment instructions below.
 
-Use **Light mode** on the sign-in page or in the app header to switch themes. Your browser remembers the choice, and dark mode is the default.
+Use **Dark mode** on the sign-in page or in the app header to switch themes. Your browser remembers the choice, and light mode is the default.
 
 ## Run locally for development
 
@@ -45,9 +45,9 @@ Open the [local sign-in page](http://127.0.0.1:8000/login/) and enter the admini
 
 ## Configure monitoring
 
-1. Open **Connection settings** and enter the Elasticsearch URL and the API key's `encoded` value. The key needs `read` access to the target indices or data streams. Provide the PEM certificate chain if you use a private CA. For agent health, enter the Kibana URL, including `/s/<space>` when applicable, and a key with Fleet agent read access. **Test saved connection** checks the Elasticsearch version and Fleet read access.
+1. Open **Connection settings** and enter the Elasticsearch URL and the API key's `encoded` value. The key needs `read` access to the target indices or data streams. Provide the PEM certificate chain if you use a private CA. **Test saved connection** checks the Elasticsearch connection and version. Certificate verification is enabled by default. **Skip TLS certificate verification** accepts unverified certificates and skips hostname checks. Use your CA certificate for verified connections to a private cluster. [Requests TLS verification](https://requests.readthedocs.io/en/stable/user/advanced/#ssl-cert-verification)
 2. Open **Datasets** and create a dataset for each expected source. Set the index pattern, sender identity field, timestamp field, and optional exact filter to match your Elasticsearch mappings. Use an aggregatable identity field such as `keyword` or `ip` and a timestamp field mapped as `date` or `date_nanos`. Leave both filter fields blank if the index pattern uniquely identifies the dataset.
-3. Open **Discovery** to import log senders or Fleet agents. Choose the same existing asset when you import additional datasets that belong to it. Use **New asset** for a sender that has yet to produce a log. On the asset page, use **Add dataset monitor** to define each expected feed with its exact sender identity.
+3. Open **Discovery** to import log senders. Choose the same existing asset when you import additional datasets that belong to it. Use **New asset** for a sender that has yet to produce a log. On the asset page, use **Add dataset monitor** to define each expected feed with its exact sender identity.
 4. Select **Sync now** or enable **Scheduled sync**. The default interval is five minutes. **Log feeds** lists the delivery status and latest log per monitored feed. In **Alerts**, operators can acknowledge an incident and export a CSV for the technical team.
 
 | Example | Index pattern | Sender identity field | Filter |
@@ -63,7 +63,6 @@ Use `event.ingested` to monitor when logs arrive in Elastic. Your ingest pipelin
 - The initial check uses the configured discovery lookback, which defaults to 168 hours. Later checks resume from the last successful check with a 10-minute overlap. After a longer interruption, the configured lookback limits how far the app searches back.
 - Elasticsearch calculates the latest timestamp per sender using [Point in Time](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-open-point-in-time) and a [composite aggregation](https://www.elastic.co/docs/reference/aggregations/search-aggregations-bucket-composite-aggregation). AssetWatch stores the resulting timestamps in SQLite. An incomplete search or permission error makes the dataset's status unknown and leaves existing alert history intact.
 - A successful check opens one alert per feed after the inactivity threshold. A newly configured feed with no received logs gets a grace period starting when its monitor is created. A fresh log resolves the alert automatically, and the incident remains in history. Detection time depends on the inactivity threshold and sync interval.
-- Kibana is optional. AssetWatch uses Fleet agent IDs to link assets with data from the [Fleet agents API](https://www.elastic.co/docs/api/kibana/v9/operation/operation-get-fleet-agents). Fleet 9.0 supports listing up to 10,000 agents. Pagination beyond that limit is available starting with Fleet 9.1.
 - Run one sync worker per data directory. Connection settings, inventory, and alert history are stored in SQLite.
 
 ## Accounts and roles

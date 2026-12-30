@@ -3,8 +3,8 @@
   const preference = "assetwatch-theme";
 
   try {
-    if (localStorage.getItem(preference) === "light") {
-      root.dataset.theme = "light";
+    if (localStorage.getItem(preference) === "dark") {
+      root.dataset.theme = "dark";
     }
   } catch {
     // The theme can still be changed for the current page.
@@ -16,7 +16,7 @@
 
     const meta = document.querySelector('meta[name="theme-color"]');
     const render = () => {
-      button.setAttribute("aria-pressed", String(root.dataset.theme === "light"));
+      button.setAttribute("aria-pressed", String(root.dataset.theme === "dark"));
       meta.content = getComputedStyle(root).getPropertyValue("--bg").trim();
     };
 

@@ -1,4 +1,3 @@
-import json
 import re
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
@@ -16,17 +15,13 @@ class ElasticError(Exception):
         self.error_type = error_type
 
 
-def parse_date(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None
-
-
 class Elastic:
-    def __init__(self, base_url, credential, ca_path):
+    def __init__(self, base_url, credential, verify=True):
         self.base_url = base_url.rstrip("/")
         self.session = requests.Session()
         self.session.trust_env = False
-        self.session.verify = ca_path or True
-        self.session.headers.update({"Accept": "application/json", "kbn-xsrf": "assetwatch"})
+        self.session.verify = verify
+        self.session.headers.update({"Accept": "application/json"})
         if credential:
             self.session.headers["Authorization"] = f"ApiKey {credential}"
 
@@ -35,6 +30,8 @@ class Elastic:
             response = self.session.request(
                 method, self.base_url + path, timeout=(5, 40), allow_redirects=False, **kwargs,
             )
+        except requests.exceptions.SSLError as exc:
+            raise ElasticError("Elasticsearch TLS connection failed. Check the server certificate and CA settings.") from exc
         except requests.RequestException as exc:
             raise ElasticError(f"Unable to connect to the service ({type(exc).__name__})") from exc
         if not 200 <= response.status_code < 300:
@@ -109,45 +106,19 @@ class Elastic:
             with suppress(ElasticError):
                 self.request("DELETE", "/_pit", json={"id": pit_id})
 
-    def agents(self):
-        page, count, after = 1, 0, None
-        while True:
-            params = {"perPage": 100, "showInactive": "true", "showAgentless": "false"}
-            if after:
-                params["searchAfter"] = json.dumps(after)
-            else:
-                params["page"] = page
-            result, _ = self.request("GET", "/api/fleet/agents", params=params)
-            items = result["items"]
-            yield from items
-            count += len(items)
-            if count >= int(result["total"]):
-                break
-            if not items:
-                raise ElasticError("The Fleet response did not include the full agent list.")
-            cursor = result.get("nextSearchAfter")
-            if cursor == after and cursor:
-                raise ElasticError("Fleet pagination stopped unexpectedly.")
-            after = cursor
-            page += 1
-
 
 @contextmanager
-def clients(connection):
+def elastic_client(connection):
     with TemporaryDirectory(prefix="assetwatch-ca-") as directory:
-        ca_path = None
-        if connection.ca_pem:
-            ca_path = Path(directory) / "ca.pem"
-            ca_path.write_text(connection.ca_pem)
-        elastic, kibana = None, None
+        verify = not connection.skip_tls_verification
+        if verify and connection.ca_pem:
+            ca_file = Path(directory) / "ca.pem"
+            ca_file.write_text(connection.ca_pem)
+            verify = str(ca_file)
         try:
-            elastic = Elastic(connection.elastic_url, connection.credential("elastic"), ca_path)
-            if connection.kibana_url:
-                kibana = Elastic(connection.kibana_url, connection.credential("kibana"), ca_path)
-            yield elastic, kibana
+            credential = connection.credential()
         except InvalidToken as exc:
-            raise ElasticError("Unable to decrypt the saved API keys. Enter and save them again.") from exc
-        finally:
-            for client in (elastic, kibana):
-                if client:
-                    client.session.close()
+            raise ElasticError("Unable to decrypt the saved API key. Enter and save it again.") from exc
+        client = Elastic(connection.elastic_url, credential, verify=verify)
+        with client.session:
+            yield client

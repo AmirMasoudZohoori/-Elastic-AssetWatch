@@ -5,15 +5,15 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .elastic import Elastic, ElasticError
-from .models import Alert, Asset, Connection, Dataset, FleetAgent, Monitor, Observation, SyncState, User
+from .elastic import Elastic, ElasticError, elastic_client
+from .models import Alert, Asset, Connection, Dataset, Monitor, Observation, SyncState, User
 from .monitoring import condition, run_sync, sync_dataset
 
 
 class MonitoringTests(TestCase):
     def setUp(self):
         self.now = timezone.now()
-        self.asset = Asset.objects.create(name="DC-01", kind="agent", fleet_id="agent-1")
+        self.asset = Asset.objects.create(name="DC-01", kind="agent")
         self.dataset = Dataset.objects.create(name="Windows Security", kind="agent", threshold_minutes=15)
         self.monitor = Monitor.objects.create(
             asset=self.asset, dataset=self.dataset, identity="dc-01", created_at=self.now - timedelta(hours=2),
@@ -21,8 +21,7 @@ class MonitoringTests(TestCase):
         self.elastic = Mock()
         self.elastic.version.return_value = "9.0.0"
 
-    def test_healthy_agent_can_have_silent_datasets_and_recover(self):
-        FleetAgent.objects.create(agent_id="agent-1", hostname="DC-01", status="online", observed_at=self.now)
+    def test_asset_can_have_silent_datasets_and_recover(self):
         fresh = self.now - timedelta(minutes=1)
         old = self.now - timedelta(hours=1)
         second = Dataset.objects.create(name="Sysmon", kind="agent", threshold_minutes=15)
@@ -54,8 +53,8 @@ class MonitoringTests(TestCase):
 
         self.elastic.observations.side_effect = partial
         connection = Connection.objects.create(elastic_url="https://elastic.example")
-        with patch("assetwatch.monitoring.clients") as clients:
-            clients.return_value.__enter__.return_value = (self.elastic, None)
+        with patch("assetwatch.monitoring.elastic_client") as clients:
+            clients.return_value.__enter__.return_value = self.elastic
             run_sync(connection)
         self.monitor.refresh_from_db()
         self.assertEqual(self.monitor.checked_at, before)
@@ -64,28 +63,22 @@ class MonitoringTests(TestCase):
         self.assertIsNone(Alert.objects.get().resolved_at)
         self.assertEqual(condition(self.monitor), "unknown")
 
-    def test_fleet_updates_independently_when_log_access_fails(self):
-        self.elastic.version.side_effect = ElasticError("unreachable")
-        kibana = Elastic("https://kibana.example/s/soc", "", None)
-        first = {"id": "agent-1", "status": "online", "last_checkin": self.now.isoformat(),
-                 "local_metadata": {"host": {"hostname": "DC-01"}}}
-        second = {"id": "agent-2", "status": "offline", "local_metadata": {}}
-        connection = Connection.objects.create(elastic_url="https://elastic.example",
-                                               kibana_url="https://kibana.example/s/soc")
-        with patch.object(kibana, "request", side_effect=[
-            ({"items": [first], "total": 2}, {}), ({"items": [second], "total": 2}, {}),
-        ]) as fleet_request, patch("assetwatch.monitoring.clients") as clients:
-            clients.return_value.__enter__.return_value = (self.elastic, kibana)
-            run_sync(connection)
-        self.assertEqual(fleet_request.call_args.kwargs["params"]["page"], 2)
-        self.assertEqual(FleetAgent.objects.get(agent_id="agent-1").hostname, "DC-01")
-        self.assertIsNotNone(SyncState.objects.get().fleet_success)
-        self.dataset.refresh_from_db()
-        self.assertEqual(self.dataset.sync_error, "unreachable")
-        self.assertFalse(Alert.objects.exists())
+    def test_elasticsearch_certificate_verification_settings(self):
+        connection = Connection(elastic_url="https://elastic.example")
+        with elastic_client(connection) as client:
+            self.assertIs(client.session.verify, True)
+        connection.ca_pem = "test CA material"
+        with elastic_client(connection) as client:
+            from pathlib import Path
+            ca_file = Path(client.session.verify)
+            self.assertEqual(ca_file.read_text(), connection.ca_pem)
+        self.assertFalse(ca_file.exists())
+        connection.skip_tls_verification = True
+        with elastic_client(connection) as client:
+            self.assertIs(client.session.verify, False)
 
     def test_composite_continues_with_rotating_pit_and_closes_it(self):
-        client = Elastic("https://elastic.example", "", None)
+        client = Elastic("https://elastic.example", "")
         response = Mock(side_effect=[
             ({"id": "p1"}, {}),
             ({"pit_id": "p2", "aggregations": {"assets": {"after_key": {"identity": "a"}, "buckets": [
@@ -112,7 +105,7 @@ class MonitoringTests(TestCase):
         self.assertEqual(calls[3]["json"], {"id": "p3"})
 
     def test_missing_index_and_permission_failure_are_distinct(self):
-        client = Elastic("https://elastic.example", "", None)
+        client = Elastic("https://elastic.example", "")
         with patch.object(client, "request", side_effect=ElasticError("missing", "index_not_found_exception")):
             self.assertEqual(list(client.observations(self.dataset, self.now, self.now)), [])
         with patch.object(client, "request", side_effect=ElasticError("forbidden", "security_exception")):
@@ -142,6 +135,20 @@ class WebTests(TestCase):
         self.assertEqual(self.client.get(reverse("accounts")).status_code, 200)
         self.assertEqual(self.client.get(reverse("settings")).status_code, 200)
 
+    def test_tls_setting_is_saved_and_used_by_connection_test(self):
+        self.client.force_login(self.admin)
+        self.assertRedirects(self.client.post(reverse("settings"), {
+            "elastic_url": "https://es.example:9200", "interval_minutes": 5, "skip_tls_verification": "on",
+        }), reverse("settings"))
+        self.assertTrue(Connection.objects.get(pk=1).skip_tls_verification)
+        with patch.object(Elastic, "version", autospec=True, return_value="9.0.0") as version:
+            response = self.client.post(reverse("test_connection"), follow=True)
+        self.assertIs(version.call_args.args[0].session.verify, False)
+        self.assertContains(response, "Connected to Elasticsearch 9.0.0.")
+        self.assertNotContains(response, "Kibana")
+        self.assertNotContains(self.client.get(reverse("asset_detail", args=[self.asset.pk])), "Fleet")
+        self.assertContains(self.client.get(reverse("login")), 'data-theme="light"')
+
     def test_syslog_import_and_configuration(self):
         self.client.force_login(self.admin)
         result = self.client.post(reverse("settings"), {
@@ -150,12 +157,12 @@ class WebTests(TestCase):
         self.assertEqual(result.status_code, 302)
         connection = Connection.objects.get()
         self.assertNotEqual(connection.elastic_secret, "test-key")
-        self.assertEqual(connection.credential("elastic"), "test-key")
+        self.assertEqual(connection.credential(), "test-key")
         self.assertEqual(self.client.post(reverse("request_sync")).status_code, 302)
         self.assertIsNotNone(SyncState.objects.get().requested_at)
         found = Observation.objects.create(dataset=self.dataset, identity="192.0.2.1", last_seen=timezone.now())
         self.assertEqual(self.client.get(reverse("discovery")).status_code, 200)
-        address = reverse("import_discovery", args=["logs", found.pk])
+        address = reverse("import_discovery", args=[found.pk])
         for _ in range(2):
             self.assertRedirects(self.client.post(address, {"asset": self.asset.pk}), reverse("asset_detail", args=[self.asset.pk]))
         self.assertEqual(Monitor.objects.get().identity, "192.0.2.1")

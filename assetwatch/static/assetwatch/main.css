@@ -207,3 +207,5 @@ dd { margin: 0; overflow-wrap: anywhere; }
 [data-theme="light"] .notice.error { background: #fce8ec; border-color: #dfafb9; color: var(--danger); }
 [data-theme="light"] .auth-shell { background: radial-gradient(ellipse at 75% 20%, #d8edea, transparent 53%), var(--bg); }
 .asset-information { margin-bottom: 16px; }
+.filters { align-items: flex-start; }
+.filter-help { display: block; margin-top: 4px; font-size: .75rem; }

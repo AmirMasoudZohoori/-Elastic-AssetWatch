@@ -63,6 +63,37 @@ class MonitoringTests(TestCase):
         self.assertIsNone(Alert.objects.get().resolved_at)
         self.assertEqual(condition(self.monitor), "unknown")
 
+    def test_manual_sync_rescans_history_and_imports_idempotently(self):
+        dataset = Dataset.objects.create(name="Windows System", kind="agent", auto_import=True,
+                                         last_success=self.now - timedelta(minutes=5))
+        self.elastic.observations.return_value = [("dc-01", self.now), ("dc-02", self.now)]
+        self.assertEqual(sync_dataset(self.elastic, dataset, full_scan=True), (2, 2))
+        _, start, end, diagnostic = self.elastic.observations.call_args.args
+        self.assertEqual(end - start, timedelta(hours=dataset.discovery_hours))
+        self.assertTrue(diagnostic)
+        self.assertEqual(dataset.monitors.get(identity="dc-01").asset_id, self.asset.pk)
+        self.assertEqual(Asset.objects.count(), 2)
+        dataset.refresh_from_db()
+        self.assertEqual(sync_dataset(self.elastic, dataset), (2, 0))
+        _, start, end, diagnostic = self.elastic.observations.call_args.args
+        self.assertLess(end - start, timedelta(minutes=11))
+        self.assertFalse(diagnostic)
+        self.assertEqual(Asset.objects.count(), 2)
+
+    def test_empty_full_scan_reports_missing_timestamp_and_closes_current_pit(self):
+        client = Elastic("https://elastic.example", "")
+        with patch.object(client, "request", side_effect=[
+            ({"id": "p1"}, {}),
+            ({"pit_id": "p2", "aggregations": {"assets": {"buckets": []}}}, {}),
+            ({"pit_id": "p3", "hits": {"total": {"value": 1}}, "aggregations": {
+                "with_timestamp": {"doc_count": 0}, "in_window": {"doc_count": 0},
+            }}, {}),
+            ({}, {}),
+        ]) as request:
+            with self.assertRaisesRegex(ElasticError, "no value for timestamp field"):
+                list(client.observations(self.dataset, self.now - timedelta(hours=1), self.now, True))
+        self.assertEqual(request.call_args.kwargs["json"], {"id": "p3"})
+
     def test_elasticsearch_certificate_verification_settings(self):
         connection = Connection(elastic_url="https://elastic.example")
         with elastic_client(connection) as client:
@@ -148,6 +179,21 @@ class WebTests(TestCase):
         self.assertNotContains(response, "Kibana")
         self.assertNotContains(self.client.get(reverse("asset_detail", args=[self.asset.pk])), "Fleet")
         self.assertContains(self.client.get(reverse("login")), 'data-theme="light"')
+
+    def test_form_fields_have_inline_help(self):
+        from .forms import (
+            AccountCreateForm, AccountEditForm, AssetForm, ConnectionForm, DatasetForm, MonitorForm,
+            SetAccountPasswordForm, SignInForm, UserPasswordForm,
+        )
+        forms = (
+            AccountCreateForm(), AccountEditForm(instance=self.writer), AssetForm(), ConnectionForm(),
+            DatasetForm(), MonitorForm(asset=self.asset), SetAccountPasswordForm(self.writer),
+            SignInForm(), UserPasswordForm(self.writer),
+        )
+        for form in forms:
+            for field in form.visible_fields():
+                with self.subTest(form=type(form).__name__, field=field.name):
+                    self.assertTrue(field.help_text)
 
     def test_syslog_import_and_configuration(self):
         self.client.force_login(self.admin)

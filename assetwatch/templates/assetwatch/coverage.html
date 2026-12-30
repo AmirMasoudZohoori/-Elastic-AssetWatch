@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-head"><div><h1>Log feeds</h1><p>Latest log and delivery status for each asset and dataset</p></div></header>
 <section class="card table-card">
-  <form class="filters" method="get"><input type="search" name="q" value="{{ q }}" placeholder="Asset, dataset, or identity" aria-label="Search log feeds"><button class="button">Search</button></form>
+  <form class="filters" method="get"><div><input type="search" name="q" value="{{ q }}" placeholder="Asset, dataset, or identity" aria-label="Search log feeds" aria-describedby="feed-search-help"><small class="filter-help" id="feed-search-help">Find feeds by asset name, dataset name, or exact sender identifier.</small></div><button class="button">Search</button></form>
   {% include "assetwatch/coverage_table.html" %}{% include "assetwatch/pagination.html" %}
 </section>
 {% endblock %}

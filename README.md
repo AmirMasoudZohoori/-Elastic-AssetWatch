@@ -48,7 +48,7 @@ Open the [local sign-in page](http://127.0.0.1:8000/login/) and enter the admini
 1. Open **Connection settings** and enter the Elasticsearch URL and the API key's `encoded` value. The key needs `read` access to the target indices or data streams. Provide the PEM certificate chain if you use a private CA. **Test saved connection** checks the Elasticsearch connection and version. Certificate verification is enabled by default. **Skip TLS certificate verification** accepts unverified certificates and skips hostname checks. Use your CA certificate for verified connections to a private cluster. [Requests TLS verification](https://requests.readthedocs.io/en/stable/user/advanced/#ssl-cert-verification)
 2. Open **Datasets** and create a dataset for each expected source. Set the index pattern, sender identity field, timestamp field, and optional exact filter to match your Elasticsearch mappings. Use an aggregatable identity field such as `keyword` or `ip` and a timestamp field mapped as `date` or `date_nanos`. Leave both filter fields blank if the index pattern uniquely identifies the dataset.
 3. Open **Discovery** to import log senders. Choose the same existing asset when you import additional datasets that belong to it. Use **New asset** for a sender that has yet to produce a log. On the asset page, use **Add dataset monitor** to define each expected feed with its exact sender identity.
-4. Select **Sync now** or enable **Scheduled sync**. The default interval is five minutes. **Log feeds** lists the delivery status and latest log per monitored feed. In **Alerts**, operators can acknowledge an incident and export a CSV for the technical team.
+4. Select **Sync now** or enable **Scheduled sync**. A manual sync scans the full configured lookback. Check **Datasets** for missing sender or timestamp fields and the number of matches. New senders are listed in **Discovery** unless you enable **Automatically import senders** for the dataset. Auto-import reuses an existing asset when exactly one monitored asset of the same collection type already has that identity. Ambiguous identities stay in Discovery. The default interval is five minutes. **Log feeds** lists the delivery status and latest log per monitored feed. In **Alerts**, operators can acknowledge an incident and export a CSV for the technical team.
 
 | Example | Index pattern | Sender identity field | Filter |
 | --- | --- | --- | --- |
@@ -56,7 +56,7 @@ Open the [local sign-in page](http://127.0.0.1:8000/login/) and enter the admini
 | Syslog from a firewall | `logs-firewall-*` | `source.ip` if it identifies the original sender | Set according to your mapping and data stream |
 | Several sources on one domain controller | One dataset per channel or integration | The domain controller's identity in that dataset | An exact dataset value or a dedicated index pattern |
 
-Use `event.ingested` to monitor when logs arrive in Elastic. Your ingest pipeline must populate this field. If you use `@timestamp`, coverage is based on event time and delayed events may fall outside the lookback window. For Syslog behind a shared relay or collector, choose a field that identifies the original device.
+New datasets default to `@timestamp`, which measures event time. Late events can fall outside the lookback window. Choose `event.ingested` to track arrival time if your ingest pipeline populates it. For Syslog behind a shared relay or collector, choose a field that identifies the original device.
 
 ## Sync and alert behavior
 

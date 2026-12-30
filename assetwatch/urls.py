@@ -4,14 +4,15 @@ from django.urls import path, reverse_lazy
 from django.views.generic import RedirectView
 
 from . import views
+from .forms import SignInForm, UserPasswordForm
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
     path("favicon.ico", RedirectView.as_view(url=static("assetwatch/mark.svg"))),
-    path("login/", auth.LoginView.as_view(template_name="assetwatch/login.html"), name="login"),
+    path("login/", auth.LoginView.as_view(authentication_form=SignInForm, template_name="assetwatch/login.html"), name="login"),
     path("logout/", auth.LogoutView.as_view(), name="logout"),
     path("password/", auth.PasswordChangeView.as_view(
-        template_name="assetwatch/password.html", success_url=reverse_lazy("dashboard"),
+        form_class=UserPasswordForm, template_name="assetwatch/password.html", success_url=reverse_lazy("dashboard"),
     ), name="password"),
     path("assets/", views.assets, name="assets"),
     path("assets/new/", views.asset_edit, name="asset_new"),

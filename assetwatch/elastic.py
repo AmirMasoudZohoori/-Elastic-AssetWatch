@@ -57,13 +57,39 @@ class Elastic:
             raise ElasticError("The service must be Elasticsearch version 9 or later.")
         return version
 
-    def observations(self, dataset, start, end):
-        filters = [
-            {"range": {dataset.time_field: {"gte": start.isoformat(), "lte": end.isoformat()}}},
-            {"exists": {"field": dataset.identity_field}},
-        ]
-        if dataset.filter_value:
-            filters.append({"term": {dataset.filter_field: dataset.filter_value}})
+    def _empty_search_probe(self, dataset, pit_id, term, time_range):
+        result, _ = self.request("POST", "/_search", params={"allow_partial_search_results": "false"}, json={
+            "size": 0, "track_total_hits": 1, "timeout": "30s",
+            "pit": {"id": pit_id, "keep_alive": "2m"},
+            "query": term or {"match_all": {}},
+            "aggs": {
+                "with_timestamp": {"filter": {"exists": {"field": dataset.time_field}}},
+                "in_window": {"filter": time_range},
+            },
+        })
+        return result
+
+    def _explain_empty_search(self, dataset, result):
+        self._check_search(result)
+        if not result["hits"]["total"]["value"]:
+            return
+        stats = result["aggregations"]
+        if not stats["with_timestamp"]["doc_count"]:
+            raise ElasticError(f"Matching documents have no value for timestamp field {dataset.time_field}. Check the mapping or use @timestamp.")
+        if stats["in_window"]["doc_count"]:
+            raise ElasticError(f"Logs exist in the window, but no usable sender was found in {dataset.identity_field}. Check the sender field and its mapping.")
+
+    @staticmethod
+    def _check_search(result):
+        if result.get("timed_out") or result.get("_shards", {}).get("failed"):
+            raise ElasticError("The search returned incomplete results. Kept the previous delivery status.")
+
+    def observations(self, dataset, start, end, diagnose=False):
+        time_range = {"range": {dataset.time_field: {"gte": start.isoformat(), "lte": end.isoformat()}}}
+        filters = [time_range, {"exists": {"field": dataset.identity_field}}]
+        term = {"term": {dataset.filter_field: dataset.filter_value}} if dataset.filter_value else None
+        if term:
+            filters.append(term)
         index = quote(dataset.index_pattern, safe="*,-_.")
         try:
             pit, _ = self.request("POST", f"/{index}/_pit", params={
@@ -89,13 +115,16 @@ class Elastic:
                     }}},
                 })
                 pit_id = result.get("pit_id", pit_id)
-                if result.get("timed_out") or result.get("_shards", {}).get("failed"):
-                    raise ElasticError("The search returned incomplete results. Kept the previous delivery status.")
+                self._check_search(result)
                 groups = result["aggregations"]["assets"]
                 for bucket in groups["buckets"]:
                     identity = str(bucket["key"]["identity"])
                     if 0 < len(identity) <= 255:
                         yield identity, datetime.fromtimestamp(bucket["last"]["value"] / 1000, tz=timezone.utc)
+                if diagnose and "after" not in composite and not groups["buckets"]:
+                    probe = self._empty_search_probe(dataset, pit_id, term, time_range)
+                    pit_id = probe.get("pit_id", pit_id)
+                    self._explain_empty_search(dataset, probe)
                 after = groups.get("after_key")
                 if not after or not groups["buckets"]:
                     break

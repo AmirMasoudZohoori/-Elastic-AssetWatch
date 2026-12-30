@@ -3,14 +3,14 @@
 {% block content %}
 <header class="page-head"><div><h1>Discovery</h1><p>Import discovered senders or link them to existing assets</p></div></header>
 <section class="card table-card">
-  <form class="filters" method="get"><input type="search" name="q" value="{{ q }}" placeholder="Search by identity or name" aria-label="Search discovered senders"><button class="button">Search</button></form>
+  <form class="filters" method="get"><div><input type="search" name="q" value="{{ q }}" placeholder="Search by identity or name" aria-label="Search discovered senders" aria-describedby="feed-search-help"><small class="filter-help" id="feed-search-help">Find senders by their identity in Elasticsearch or by dataset name.</small></div><button class="button">Search</button></form>
   <div class="scroll"><table><thead><tr><th>Identity</th><th>Dataset</th><th>Last received</th>{% if request.user.can_write %}<th>Import to inventory</th>{% endif %}</tr></thead><tbody>
   {% for item in page_obj %}<tr>
     <td><bdi>{{ item.identity }}</bdi></td><td><bdi>{{ item.dataset.name }}</bdi></td><td><bdi>{{ item.last_seen|date:"Y/m/d H:i:s" }}</bdi></td>
     {% if request.user.can_write %}<td><form class="actions" method="post" action="{% url 'import_discovery' item.pk %}">{% csrf_token %}
-      <select name="asset" aria-label="Destination asset"><option value="">New asset</option>{% for asset in assets %}<option value="{{ asset.pk }}">{{ asset.name }}</option>{% endfor %}</select>
+      <div><select name="asset" aria-label="Destination asset" aria-describedby="target-help-{{ item.pk }}"><option value="">New asset</option>{% for asset in assets %}<option value="{{ asset.pk }}">{{ asset.name }}</option>{% endfor %}</select><small class="filter-help" id="target-help-{{ item.pk }}">Create an asset or attach this feed to an existing one.</small></div>
       <button class="button">Import</button></form></td>{% endif %}
-  </tr>{% empty %}<tr><td class="empty" colspan="4">No senders available to import.</td></tr>{% endfor %}
+  </tr>{% empty %}<tr><td class="empty" colspan="4">No untracked senders found. Run a sync after configuring an enabled dataset, then check its sync result on Datasets.</td></tr>{% endfor %}
   </tbody></table></div>{% include "assetwatch/pagination.html" %}
 </section>
 {% endblock %}

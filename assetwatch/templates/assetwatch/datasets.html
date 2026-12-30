@@ -10,7 +10,7 @@
   <td><bdi>{{ dataset.index_pattern }}</bdi></td><td><bdi>{{ dataset.identity_field }}</bdi><small dir="ltr">{{ dataset.time_field }}</small></td>
   <td>{{ dataset.assignments }}</td><td><bdi>{{ dataset.last_seen|date:"Y/m/d H:i:s"|default:"—" }}</bdi></td>
   <td>{% if not dataset.enabled %}<span class="pill paused">Paused</span>{% elif dataset.sync_error %}<span class="pill silent">Error</span><small>{{ dataset.sync_error }}</small>
-    {% elif dataset.last_success %}<bdi>{{ dataset.last_success|date:"Y/m/d H:i:s" }}</bdi>{% else %}<span class="pill unknown">Awaiting sync</span>{% endif %}</td>
+    {% elif dataset.last_success %}<bdi>{{ dataset.last_success|date:"Y/m/d H:i:s" }}</bdi>{% if dataset.sync_note %}<small>{{ dataset.sync_note }}</small>{% endif %}{% else %}<span class="pill unknown">Awaiting sync</span>{% endif %}</td>
   {% if request.user.can_write %}<td><a href="{% url 'dataset_edit' dataset.pk %}">Edit</a></td>{% endif %}
 </tr>{% empty %}<tr><td colspan="7" class="empty">No datasets configured yet.</td></tr>{% endfor %}</tbody>
 </table></div>{% include "assetwatch/pagination.html" %}</section>

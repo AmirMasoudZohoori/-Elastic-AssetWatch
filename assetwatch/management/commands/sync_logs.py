@@ -34,7 +34,7 @@ class Command(BaseCommand):
                 if options["once"]:
                     if not connection or not connection.elastic_url:
                         raise CommandError("Configure Elasticsearch in Settings first.")
-                    self.stdout.write(run_sync(connection))
+                    self.stdout.write(run_sync(connection, full_scan=True))
                     return
                 if connection and connection.elastic_url:
                     manual = state.requested_at and (not state.started_at or state.requested_at > state.started_at)
@@ -42,5 +42,5 @@ class Command(BaseCommand):
                         not state.finished_at or timezone.now() >= state.finished_at + timedelta(minutes=connection.interval_minutes)
                     )
                     if manual or scheduled:
-                        self.stdout.write(run_sync(connection))
+                        self.stdout.write(run_sync(connection, full_scan=bool(manual)))
                 time.sleep(2)

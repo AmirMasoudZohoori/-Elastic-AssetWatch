@@ -1,6 +1,6 @@
 {% extends "assetwatch/base.html" %}
 {% block title %}Overview | AssetWatch{% endblock %}
-{% block head %}<meta http-equiv="refresh" content="60">{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="{% if sync_queued or sync_running %}5{% else %}60{% endif %}">{% endblock %}
 {% block content %}
 <header class="page-head">
   <div><h1>Monitoring overview</h1><p>Log delivery status across assets and Elastic datasets</p></div>
@@ -10,10 +10,19 @@
 </header>
 <section class="sync-banner" aria-label="Sync status">
   <span class="sync-signal {% if sync_stale %}stale{% endif %}" aria-hidden="true"></span>
-  <div><strong>{% if not connection.elastic_url %}Elastic connection needs setup{% elif sync_stale %}Sync is overdue{% else %}Last sync{% endif %}</strong>
-    <span>{{ sync.summary|default:"" }}{% if sync.finished_at %} <bdi>{{ sync.finished_at|date:"Y/m/d H:i:s" }}</bdi>{% endif %}</span>
+  <div>
+    {% if not connection.elastic_url %}<strong>Elastic connection needs setup</strong>
+    {% elif not has_datasets %}<strong>No enabled datasets</strong><span>Add a dataset so the worker knows which logs to query.</span>
+    {% elif sync_waiting and not sync_running %}<strong>Waiting for the sync worker</strong><span>Start the application with <code>./run.sh</code> to process the queued sync.</span>
+    {% elif sync_running %}<strong>Sync in progress</strong>
+    {% elif sync_queued %}<strong>Sync queued</strong>
+    {% else %}<strong>{% if sync_stale %}Sync is overdue{% else %}Last sync{% endif %}</strong>
+      <span>{{ sync.summary|default:"" }}{% if sync.finished_at %} <bdi>{{ sync.finished_at|date:"Y/m/d H:i:s" }}</bdi>{% endif %}</span>
+    {% endif %}
   </div>
-  {% if not connection.elastic_url and request.user.can_admin %}<a href="{% url 'settings' %}">Configure connection →</a>{% endif %}
+  {% if not connection.elastic_url and request.user.can_admin %}<a href="{% url 'settings' %}">Configure connection →</a>
+  {% elif connection.elastic_url and not has_datasets and request.user.can_write %}<a href="{% url 'dataset_new' %}">Add dataset →</a>
+  {% elif unimported_senders %}<a href="{% url 'discovery' %}">Review {{ unimported_senders }} discoveries →</a>{% endif %}
 </section>
 <div class="stats">
   {% for item in stats %}

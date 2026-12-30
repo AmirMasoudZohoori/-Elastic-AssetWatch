@@ -5,9 +5,11 @@
   {% if request.user.can_write %}<a class="button primary" href="{% url 'asset_new' %}">＋ New asset</a>{% endif %}</header>
 <section class="card table-card">
   <form class="filters" method="get">
-    <input type="search" name="q" value="{{ q }}" placeholder="Name, address, or owner" aria-label="Search assets">
-    <select name="kind" aria-label="Asset type"><option value="">All types</option>
+    <div><input type="search" name="q" value="{{ q }}" placeholder="Name, address, or owner" aria-label="Search assets" aria-describedby="asset-search-help">
+      <small class="filter-help" id="asset-search-help">Matches any part of the name, address, or owner.</small></div>
+    <div><select name="kind" aria-label="Asset type" aria-describedby="asset-kind-help"><option value="">All types</option>
       {% for value, label in kinds %}<option value="{{ value }}"{% if kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <small class="filter-help" id="asset-kind-help">Limit results by collection method.</small></div>
     <button class="button">Search</button><a href="{% url 'discovery' %}">Discover from Elastic →</a>
   </form>
   <div class="scroll"><table><thead><tr><th>Asset</th><th>Type</th><th>Address</th><th>Technical owner</th><th>Configured feeds</th><th>Last received</th></tr></thead><tbody>

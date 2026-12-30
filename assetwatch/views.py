@@ -5,7 +5,6 @@ from functools import wraps
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.forms import AdminPasswordChangeForm
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
@@ -16,7 +15,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .elastic import ElasticError, elastic_client
-from .forms import AccountCreateForm, AccountEditForm, AssetForm, ConnectionForm, DatasetForm, MonitorForm
+from .forms import AccountCreateForm, AccountEditForm, AssetForm, ConnectionForm, DatasetForm, MonitorForm, SetAccountPasswordForm
 from .models import Alert, Asset, Connection, Dataset, Monitor, Observation, SyncState, User
 from .monitoring import close_alerts, condition
 
@@ -52,7 +51,12 @@ def sync_context():
     now = timezone.now()
     freshness = timedelta(minutes=max(15, 2 * connection.interval_minutes) if connection else 15)
     stale = not state or not state.finished_at or now - state.finished_at > freshness
-    return {"sync": state, "connection": connection, "sync_stale": stale, "now": now, "freshness": freshness}
+    queued = bool(state and state.requested_at and (not state.started_at or state.requested_at > state.started_at))
+    waiting = queued and now - state.requested_at > timedelta(seconds=30)
+    running = bool(state and state.started_at and now - state.started_at <= freshness
+                   and (not state.finished_at or state.started_at > state.finished_at))
+    return {"sync": state, "connection": connection, "sync_stale": stale, "now": now, "freshness": freshness,
+            "sync_queued": queued, "sync_waiting": waiting, "sync_running": running}
 
 
 def row_status(monitor, context):
@@ -100,6 +104,8 @@ def dashboard(request):
     return render(request, "assetwatch/dashboard.html", {
         **context, "stats": stats, "dataset_rows": dataset_rows[:8], "last_received": last_received,
         "recent_paths": recent_paths,
+        "has_datasets": Dataset.objects.filter(enabled=True).exists(),
+        "unimported_senders": discovered_senders().count(),
         "ratio": round(100 * active / total) if total else 0, "total": total, "active": active,
         "attention": attention, "other": total - active - attention,
         "active_angle": round(360 * active / total) if total else 0,
@@ -176,6 +182,7 @@ def dataset_edit(request, pk=None):
                 dataset.query_revision += 1
                 dataset.last_success = None
                 dataset.sync_error = ""
+                dataset.sync_note = ""
             dataset.save()
             if query_changed:
                 Observation.objects.filter(dataset=dataset).delete()
@@ -222,11 +229,15 @@ def monitor_edit(request, asset_pk, pk=None):
     return form_page(request, form, "Configure dataset monitoring", "assets", asset.name)
 
 
+def discovered_senders():
+    tracked = Monitor.objects.filter(dataset_id=OuterRef("dataset_id"), identity=OuterRef("identity"))
+    return Observation.objects.filter(dataset__enabled=True).filter(~Exists(tracked))
+
+
 @login_required
 def discovery(request):
     query = request.GET.get("q", "").strip()
-    tracked = Monitor.objects.filter(dataset_id=OuterRef("dataset_id"), identity=OuterRef("identity"))
-    rows = Observation.objects.filter(dataset__enabled=True).annotate(tracked=Exists(tracked)).filter(tracked=False)
+    rows = discovered_senders()
     rows = rows.filter(Q(identity__icontains=query) | Q(dataset__name__icontains=query))
     rows = rows.select_related("dataset").order_by("-last_seen", "pk")
     return render(request, "assetwatch/discovery.html", {
@@ -317,7 +328,7 @@ def settings_view(request):
                     connection.credential(form.cleaned_data["elastic_key"])
                 connection.save()
                 if "elastic_url" in changes:
-                    Dataset.objects.update(query_revision=F("query_revision") + 1, last_success=None, sync_error="")
+                    Dataset.objects.update(query_revision=F("query_revision") + 1, last_success=None, sync_error="", sync_note="")
                     Monitor.objects.update(last_seen=None, checked_at=None, created_at=timezone.now())
                     Observation.objects.all().delete()
                     close_alerts(Monitor.objects.all(), "changed")
@@ -382,7 +393,7 @@ def account_password(request, pk):
     user = get_object_or_404(User, pk=pk)
     if user.is_superuser or user.pk == request.user.pk:
         raise PermissionDenied
-    form = AdminPasswordChangeForm(user, request.POST if request.method == "POST" else None)
+    form = SetAccountPasswordForm(user, request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Password changed.")

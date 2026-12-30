@@ -1,7 +1,7 @@
 import os
 import secrets
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import TemporaryDirectory
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("ASSETWATCH_DATA_DIR", BASE_DIR / "var")).resolve()
@@ -14,11 +14,16 @@ def installation_secret():
         return configured
     path = DATA_DIR / "secret-key"
     if not path.exists():
-        with NamedTemporaryFile(dir=DATA_DIR, mode="w") as candidate:
-            candidate.write(secrets.token_urlsafe(64))
-            candidate.flush()
+        with TemporaryDirectory(dir=DATA_DIR) as directory:
+            candidate = Path(directory) / "secret-key"
+            candidate.touch(mode=0o600)
+            candidate.write_text(secrets.token_urlsafe(64))
             try:
-                os.link(candidate.name, path)
+                # Windows rename and POSIX hard links both refuse to overwrite a concurrent winner.
+                if os.name == "nt":
+                    candidate.rename(path)
+                else:
+                    os.link(candidate, path)
             except FileExistsError:
                 pass
     return path.read_text().strip()

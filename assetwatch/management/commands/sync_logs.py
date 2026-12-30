@@ -3,6 +3,7 @@ import time
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.files import locks
 from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections
 from django.utils import timezone
@@ -21,15 +22,9 @@ class Command(BaseCommand):
         parser.add_argument("--once", action="store_true")
 
     def handle(self, *args, **options):
-        try:
-            import fcntl
-        except ImportError as exc:
-            raise CommandError("The sync worker requires Linux, macOS or WSL.") from exc
-        with (settings.DATA_DIR / "worker.lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise CommandError("A sync worker is already running for this installation.") from exc
+        with (settings.DATA_DIR / "worker.lock").open("a+b") as lock:
+            if not locks.lock(lock, locks.LOCK_EX | locks.LOCK_NB):
+                raise CommandError("A sync worker is already running for this installation.")
             logger.info("AssetWatch sync worker started. Data directory: %s", settings.DATA_DIR)
             while True:
                 close_old_connections()

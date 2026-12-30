@@ -13,7 +13,7 @@
   <div>
     {% if not connection.elastic_url %}<strong>Elastic connection needs setup</strong>
     {% elif not has_datasets %}<strong>No enabled datasets</strong><span>Add a dataset so the worker knows which logs to query.</span>
-    {% elif sync_queued and not sync_worker_online and not sync_running %}<strong>Waiting for the sync worker</strong><span>Start the application with <code>./run.sh</code> to process the queued sync.</span>
+    {% elif sync_queued and not sync_worker_online and not sync_running %}<strong>Waiting for the sync worker</strong><span>Run <code>python manage.py sync_logs</code> in a second terminal to process the queued sync.</span>
     {% elif sync_running %}<strong>Sync in progress</strong><span>{{ sync.summary }}</span>
     {% elif sync_queued %}<strong>Sync queued</strong>
     {% elif sync.last_error %}<strong>Sync completed with errors</strong><span>{{ sync.summary }}</span>

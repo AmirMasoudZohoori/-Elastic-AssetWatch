@@ -92,6 +92,26 @@ class MonitoringTests(TestCase):
         self.assertIsNone(state.requested_at)
         self.assertEqual(state.last_error, "")
 
+    def test_sync_lock_blocks_a_second_worker_and_allows_restart(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from django.core.files import locks
+        from django.core.management import CommandError, call_command
+        from django.test import override_settings
+
+        Connection.objects.create(elastic_url="https://es.example")
+        with TemporaryDirectory() as directory, override_settings(DATA_DIR=Path(directory)):
+            with patch("assetwatch.management.commands.sync_logs.run_sync", return_value=True) as sync:
+                with (Path(directory) / "worker.lock").open("a+b") as lock:
+                    self.assertTrue(locks.lock(lock, locks.LOCK_EX | locks.LOCK_NB))
+                    with self.assertRaisesRegex(CommandError, "already running"):
+                        call_command("sync_logs", once=True)
+                sync.assert_not_called()
+                call_command("sync_logs", once=True)
+                call_command("sync_logs", once=True)
+                self.assertEqual(sync.call_count, 2)
+
     def test_sync_once_returns_error_to_the_terminal(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

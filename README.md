@@ -4,7 +4,32 @@ AssetWatch monitors log delivery in **Elasticsearch 9.0.0 and later**. Each moni
 
 ## Run on your network
 
-Requirements are Python 3.10–3.14 and Linux, macOS, or WSL. Run this from the repository root on the host computer.
+AssetWatch supports Python 3.10–3.14 on Windows, Linux, and macOS. Run the commands from the project directory.
+
+### Windows (Command Prompt)
+
+If you already have an active virtual environment, skip the first two commands.
+
+```bat
+python -m venv env
+call env\Scripts\activate.bat
+python -m pip install -r req.txt
+python manage.py migrate
+python manage.py collectstatic --noinput
+```
+
+For a new installation, run `python manage.py createsuperuser` once. To run the web app locally during development, use `python manage.py runserver 127.0.0.1:8000`. For LAN testing, set the host address first. Replace the example IP with your computer's LAN address.
+
+```bat
+set "ASSETWATCH_ALLOWED_HOSTS=localhost,127.0.0.1,192.168.1.20"
+python manage.py runserver 192.168.1.20:8000
+```
+
+Open a second terminal in the same project directory, activate the same environment, and run `python manage.py sync_logs`. Keep that terminal open for scheduled checks and **Sync now**. For a single check with the continuous worker stopped, use `python manage.py sync_logs --once`.
+
+### Linux, macOS, or WSL
+
+Run the launcher from the repository root on the host computer.
 
 ```bash
 ./run.sh
@@ -60,9 +85,9 @@ New datasets default to `@timestamp`, which measures event time. Late events can
 
 ## Troubleshoot a manual sync
 
-- **Sync now** queues a request for the worker. Use `./run.sh` to run the web app and worker against the same data directory. If you start them separately, set the same `ASSETWATCH_DATA_DIR` in both terminals.
+- **Sync now** queues a request for the worker. Start the worker with `python manage.py sync_logs` or use the combined launcher on Linux or macOS. If you start them separately, set the same `ASSETWATCH_DATA_DIR` in both terminals.
 - The dashboard reports whether a request is waiting for the worker, which dataset is being checked, and the first error from the last run. **Datasets → Last check** has the result for each dataset.
-- The worker prints the scan type, Elasticsearch connection result, each dataset check, and a final summary. For a terminal-only run, stop the continuous worker and execute `.venv/bin/python manage.py sync_logs --once`. This exits with an error status if any check fails.
+- The worker prints the scan type, Elasticsearch connection result, each dataset check, and a final summary. For a terminal-only run, stop the continuous worker and execute `python manage.py sync_logs --once` in your activated environment. This exits with an error status if any check fails.
 
 ## Sync and alert behavior
 
@@ -81,7 +106,7 @@ New datasets default to `@timestamp`, which measures event time. Late events can
 
 The initial superuser can create, disable, and manage ordinary user accounts from **Users**.
 
-## Deploy on a server with HTTPS
+## Deploy on a Unix server with HTTPS
 
 Run the web app and sync worker as separate services under a dedicated service account. After `migrate` and `collectstatic`, launch the web app with `gunicorn --bind 127.0.0.1:8000 assetwatch.wsgi:application` and the worker with `python manage.py sync_logs`. Both processes need the same environment and data directory. Put an HTTPS reverse proxy in front of Gunicorn and restrict access to Gunicorn to the proxy. The proxy must set `X-Forwarded-Proto` itself and replace any incoming value for that header.
 

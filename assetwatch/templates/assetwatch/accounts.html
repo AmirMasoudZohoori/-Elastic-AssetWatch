@@ -1,0 +1,13 @@
+{% extends "assetwatch/base.html" %}
+{% block title %}کاربران | AssetWatch{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>کاربران</h1><p>مدیریت حساب‌ها و سطح دسترسی</p></div><a class="button primary" href="{% url 'account_new' %}">＋ کاربر جدید</a></header>
+<section class="card table-card"><div class="scroll"><table>
+<thead><tr><th>نام کاربری</th><th>ایمیل</th><th>سطح دسترسی</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+<tbody>{% for account in page_obj %}<tr>
+  <td><bdi>{{ account.username }}</bdi></td><td><bdi>{{ account.email|default:"—" }}</bdi></td>
+  <td>{% if account.is_superuser %}مدیر اصلی{% else %}{{ account.get_role_display }} <bdi>({{ account.role }})</bdi>{% endif %}</td>
+  <td>{% if account.is_active %}<span class="pill active">فعال</span>{% else %}<span class="pill paused">غیرفعال</span>{% endif %}</td>
+  <td>{% if not account.is_superuser and account.pk != request.user.pk %}<div class="actions actions-row"><a href="{% url 'account_edit' account.pk %}">ویرایش</a><a href="{% url 'account_password' account.pk %}">تنظیم گذرواژه</a></div>{% else %}—{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>{% include "assetwatch/pagination.html" %}</section>
+{% endblock %}

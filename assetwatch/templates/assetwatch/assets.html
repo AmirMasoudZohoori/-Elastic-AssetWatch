@@ -1,0 +1,21 @@
+{% extends "assetwatch/base.html" %}
+{% block title %}دارایی‌ها | AssetWatch{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>دارایی‌ها</h1><p>موجودی فرستنده‌های لاگ و اطلاعات فنی آن‌ها</p></div>
+  {% if request.user.can_write %}<a class="button primary" href="{% url 'asset_new' %}">＋ دارایی جدید</a>{% endif %}</header>
+<section class="card table-card">
+  <form class="filters" method="get">
+    <input type="search" name="q" value="{{ q }}" placeholder="نام، نشانی یا مالک" aria-label="جست‌وجوی دارایی">
+    <select name="kind" aria-label="نوع دارایی"><option value="">همه انواع</option>
+      {% for value, label in kinds %}<option value="{{ value }}"{% if kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <button class="button">جست‌وجو</button><a href="{% url 'discovery' %}">کشف از Elastic ←</a>
+  </form>
+  <div class="scroll"><table><thead><tr><th>دارایی</th><th>نوع</th><th>نشانی</th><th>مالک فنی</th><th>مسیرهای تعریف‌شده</th><th>آخرین دریافت</th></tr></thead><tbody>
+  {% for asset in page_obj %}<tr>
+    <td><a href="{% url 'asset_detail' asset.pk %}"><bdi>{{ asset.name }}</bdi></a>{% if not asset.active %} <span class="pill paused">متوقف</span>{% endif %}</td>
+    <td>{{ asset.get_kind_display }}</td><td><bdi>{{ asset.address|default:"—" }}</bdi></td><td>{{ asset.owner|default:"—" }}</td>
+    <td>{{ asset.expected }}</td><td><bdi>{{ asset.last_seen|date:"Y/m/d H:i:s"|default:"—" }}</bdi></td>
+  </tr>{% empty %}<tr><td colspan="6" class="empty">دارایی‌ای پیدا نشد.</td></tr>{% endfor %}
+  </tbody></table></div>{% include "assetwatch/pagination.html" %}
+</section>
+{% endblock %}

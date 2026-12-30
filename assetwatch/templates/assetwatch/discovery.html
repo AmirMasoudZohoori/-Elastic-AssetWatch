@@ -1,0 +1,19 @@
+{% extends "assetwatch/base.html" %}
+{% block title %}کشف دارایی | AssetWatch{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>کشف دارایی</h1><p>وارد کردن فرستنده‌های مشاهده‌شده یا اتصال آن‌ها به موجودی</p></div></header>
+<section class="card table-card">
+  <div class="tabs"><a href="?tab=logs" {% if tab == 'logs' %}aria-current="page"{% endif %}>فرستنده‌های لاگ</a>
+  <a href="?tab=fleet" {% if tab == 'fleet' %}aria-current="page"{% endif %}>عامل‌های Fleet</a></div>
+  <form class="filters" method="get"><input type="hidden" name="tab" value="{{ tab }}"><input type="search" name="q" value="{{ q }}" placeholder="جست‌وجوی هویت یا نام" aria-label="جست‌وجوی نتیجه کشف"><button class="button">جست‌وجو</button></form>
+  <div class="scroll"><table><thead><tr><th>هویت</th><th>{% if tab == 'fleet' %}سلامت Agent{% else %}دیتاست{% endif %}</th><th>{% if tab == 'fleet' %}آخرین Check-in{% else %}آخرین دریافت{% endif %}</th>{% if request.user.can_write %}<th>ورود به موجودی</th>{% endif %}</tr></thead><tbody>
+  {% for item in page_obj %}<tr>
+    {% if tab == 'fleet' %}<td><bdi>{{ item.hostname }}</bdi><small><bdi>{{ item.agent_id }}</bdi></small></td><td><bdi>{{ item.status }}</bdi></td><td><bdi>{{ item.last_checkin|date:"Y/m/d H:i:s"|default:"—" }}</bdi></td>
+    {% else %}<td><bdi>{{ item.identity }}</bdi></td><td><bdi>{{ item.dataset.name }}</bdi></td><td><bdi>{{ item.last_seen|date:"Y/m/d H:i:s" }}</bdi></td>{% endif %}
+    {% if request.user.can_write %}<td><form class="actions" method="post" action="{% url 'import_discovery' tab item.pk %}">{% csrf_token %}
+      <select name="asset" aria-label="دارایی مقصد"><option value="">دارایی جدید</option>{% for asset in assets %}<option value="{{ asset.pk }}">{{ asset.name }}</option>{% endfor %}</select>
+      <button class="button">وارد کردن</button></form></td>{% endif %}
+  </tr>{% empty %}<tr><td class="empty" colspan="4">موردی برای ورود به موجودی پیدا نشد.</td></tr>{% endfor %}
+  </tbody></table></div>{% include "assetwatch/pagination.html" %}
+</section>
+{% endblock %}

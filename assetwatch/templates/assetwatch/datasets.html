@@ -1,0 +1,17 @@
+{% extends "assetwatch/base.html" %}
+{% block title %}دیتاست‌ها | AssetWatch{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>دیتاست‌ها</h1><p>تعریف الگو، هویت فرستنده و آستانه سکوت در Elastic</p></div>
+{% if request.user.can_write %}<a class="button primary" href="{% url 'dataset_new' %}">＋ دیتاست جدید</a>{% endif %}</header>
+<section class="card table-card"><div class="scroll"><table>
+<thead><tr><th>دیتاست</th><th>الگوی ایندکس</th><th>هویت / زمان</th><th>مسیرها</th><th>آخرین لاگ</th><th>وضعیت بررسی</th>{% if request.user.can_write %}<th>عملیات</th>{% endif %}</tr></thead>
+<tbody>{% for dataset in page_obj %}<tr>
+  <td><bdi>{{ dataset.name }}</bdi><small>{{ dataset.get_kind_display }}</small></td>
+  <td><bdi>{{ dataset.index_pattern }}</bdi></td><td><bdi>{{ dataset.identity_field }}</bdi><small dir="ltr">{{ dataset.time_field }}</small></td>
+  <td>{{ dataset.assignments }}</td><td><bdi>{{ dataset.last_seen|date:"Y/m/d H:i:s"|default:"—" }}</bdi></td>
+  <td>{% if not dataset.enabled %}<span class="pill paused">متوقف</span>{% elif dataset.sync_error %}<span class="pill silent">خطا</span><small>{{ dataset.sync_error }}</small>
+    {% elif dataset.last_success %}<bdi>{{ dataset.last_success|date:"Y/m/d H:i:s" }}</bdi>{% else %}<span class="pill unknown">در انتظار بررسی</span>{% endif %}</td>
+  {% if request.user.can_write %}<td><a href="{% url 'dataset_edit' dataset.pk %}">ویرایش</a></td>{% endif %}
+</tr>{% empty %}<tr><td colspan="7" class="empty">هنوز دیتاستی تعریف نشده است.</td></tr>{% endfor %}</tbody>
+</table></div>{% include "assetwatch/pagination.html" %}</section>
+{% endblock %}

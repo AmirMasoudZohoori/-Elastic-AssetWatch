@@ -1,0 +1,63 @@
+{% extends "assetwatch/base.html" %}
+{% block title %}نمای کلی | AssetWatch{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="60">{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><h1>نمای کلی پایش</h1><p>وضعیت دریافت لاگ از دارایی‌ها و دیتاست‌های Elastic</p></div>
+  {% if request.user.can_write %}
+  <form method="post" action="{% url 'request_sync' %}">{% csrf_token %}<button class="button primary"><span aria-hidden="true">⟳</span> همگام‌سازی الآن</button></form>
+  {% endif %}
+</header>
+<section class="sync-banner" aria-label="وضعیت همگام‌سازی">
+  <span class="sync-signal {% if sync_stale %}stale{% endif %}" aria-hidden="true"></span>
+  <div><strong>{% if not connection.elastic_url %}اتصال Elastic تنظیم نشده{% elif sync_stale %}همگام‌سازی به‌روز نیست{% else %}آخرین همگام‌سازی{% endif %}</strong>
+    <span>{{ sync.summary|default:"" }}{% if sync.finished_at %} <bdi>{{ sync.finished_at|date:"Y/m/d H:i:s" }}</bdi>{% endif %}</span>
+  </div>
+  {% if not connection.elastic_url and request.user.can_admin %}<a href="{% url 'settings' %}">تنظیم اتصال ←</a>{% endif %}
+</section>
+<div class="stats">
+  {% for item in stats %}
+  <article class="card stat"><span class="metric-icon {{ item.style }}" aria-hidden="true">{{ item.icon }}</span>
+    <span class="stat-name">{{ item.name }}</span><strong>{{ item.value }}</strong><small>{{ item.note }}</small>
+  </article>
+  {% endfor %}
+</div>
+<div class="split">
+  <section class="card box">
+    <div class="section-head"><div><h2>پوشش دریافت لاگ</h2><p>{{ total }} مسیر تحت پایش</p></div><a href="{% url 'coverage' %}">مشاهده مسیرها ←</a></div>
+    <div class="health">
+      <div class="ring" style="--active: {{ active_angle }}deg; --issue: {{ issue_angle }}deg" role="img" aria-label="{{ ratio }} درصد مسیرها در حال دریافت"><div><strong dir="ltr">{{ ratio }}%</strong><small>پوشش دریافت</small></div></div>
+      <div class="legend"><div><span class="dot active"></span> در حال دریافت <b>{{ active }}</b></div>
+        <div><span class="dot silent"></span> قطع یا بدون دریافت <b>{{ attention }}</b></div>
+        <div><span class="dot unknown"></span> در انتظار یا نامشخص <b>{{ other }}</b></div>
+      </div>
+    </div>
+    <div class="card-footer">آخرین لاگ ثبت‌شده <bdi>{{ last_received|date:"Y/m/d H:i:s"|default:"—" }}</bdi></div>
+  </section>
+  <section class="card box">
+    <div class="section-head"><div><h2>دریافت به تفکیک دیتاست</h2><p>مسیرهای دریافت فعال در هر دیتاست</p></div><a href="{% url 'datasets' %}">دیتاست‌ها ←</a></div>
+    <div class="dataset-bars">
+    {% for item in dataset_rows %}
+      <div><div class="bar-label"><bdi>{{ item.name }}</bdi><span>{{ item.active }} از {{ item.total }}{% if item.issues %} · {{ item.issues }} هشدار{% endif %}</span></div>
+      <progress value="{{ item.percent }}" max="100" aria-label="{{ item.name }}"></progress></div>
+    {% empty %}<div class="empty">برای نمایش پوشش، یک دیتاست را به دارایی وصل کنید.</div>{% endfor %}
+    </div>
+  </section>
+</div>
+<section class="card table-card">
+  <div class="section-head"><div><h2>هشدارهای باز اخیر</h2><p>دارایی و دیتاست نیازمند پیگیری</p></div><a href="{% url 'alerts' %}">همه هشدارها ←</a></div>
+  <div class="scroll"><table>
+    <thead><tr><th>دارایی</th><th>دیتاست</th><th>وضعیت</th><th>آخرین دریافت</th><th>ثبت هشدار</th></tr></thead>
+    <tbody>{% for alert in latest %}<tr>
+      <td><a href="{% url 'asset_detail' alert.monitor.asset_id %}"><bdi>{{ alert.monitor.asset.name }}</bdi></a></td>
+      <td><bdi>{{ alert.monitor.dataset.name }}</bdi></td><td><span class="pill silent">{{ alert.get_reason_display }}</span></td>
+      <td><bdi>{{ alert.last_seen_at_open|date:"Y/m/d H:i:s"|default:"—" }}</bdi></td>
+      <td><bdi>{{ alert.opened_at|date:"Y/m/d H:i:s" }}</bdi></td>
+    </tr>{% empty %}<tr><td class="empty" colspan="5">هشدار بازی وجود ندارد.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+<section class="card table-card recent-paths">
+  <div class="section-head"><div><h2>آخرین دریافت از دارایی‌ها</h2></div><a href="{% url 'coverage' %}">همه مسیرها ←</a></div>
+  {% include "assetwatch/coverage_table.html" with rows=recent_paths %}
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "assetwatch/base.html" %}
+{% load static %}
+{% block title %}ورود | AssetWatch{% endblock %}
+{% block public %}
+<main class="auth-shell"><section class="card login-card">
+  <div class="brand"><img src="{% static 'assetwatch/mark.svg' %}" alt=""><b dir="ltr">Asset<span>Watch</span></b></div>
+  <h1>ورود به سامانه</h1><p>پایش دریافت لاگ دارایی‌ها در Elastic</p>
+  <form method="post" class="editor">{% csrf_token %}{{ form.as_div }}<input type="hidden" name="next" value="{{ next }}"><button class="button primary">ورود</button></form>
+</section></main>
+{% endblock %}

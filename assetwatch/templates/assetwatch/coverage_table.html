@@ -1,0 +1,7 @@
+<div class="scroll"><table><thead><tr><th>دارایی</th><th>دیتاست</th><th>هویت</th><th>وضعیت</th><th>آخرین لاگ</th><th>آخرین بررسی</th></tr></thead><tbody>
+  {% for monitor, status, label in rows %}<tr>
+    <td><a href="{% url 'asset_detail' monitor.asset_id %}"><bdi>{{ monitor.asset.name }}</bdi></a></td><td><bdi>{{ monitor.dataset.name }}</bdi></td>
+    <td><bdi>{{ monitor.identity }}</bdi></td><td><span class="pill {{ status }}">{{ label }}</span></td>
+    <td><bdi>{{ monitor.last_seen|date:"Y/m/d H:i:s"|default:"—" }}</bdi></td><td><bdi>{{ monitor.checked_at|date:"Y/m/d H:i:s"|default:"—" }}</bdi></td>
+  </tr>{% empty %}<tr><td colspan="6" class="empty">مسیر دریافت لاگی پیدا نشد.</td></tr>{% endfor %}
+  </tbody></table></div>

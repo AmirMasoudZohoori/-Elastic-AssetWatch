@@ -1,6 +1,6 @@
 {% load static %}
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,6 +8,7 @@
   {% block head %}{% endblock %}
   <title>{% block title %}AssetWatch{% endblock %}</title>
   <link rel="icon" href="{% static 'assetwatch/mark.svg' %}">
+  <script src="{% static 'assetwatch/theme.js' %}"></script>
   <link rel="stylesheet" href="{% static 'assetwatch/main.css' %}">
 </head>
 <body{% if not request.user.is_authenticated %} class="auth"{% endif %}>
@@ -16,29 +17,29 @@
   <aside class="sidebar">
     <a href="{% url 'dashboard' %}" class="brand"><img src="{% static 'assetwatch/mark.svg' %}" alt=""><b dir="ltr">Asset<span>Watch</span></b></a>
     {% with nav=request.resolver_match.url_name %}
-    <nav aria-label="ناوبری اصلی">
-      <small>مرکز عملیات</small>
-      <a href="{% url 'dashboard' %}" {% if nav == 'dashboard' %}aria-current="page"{% endif %}><i aria-hidden="true">⌘</i> نمای کلی</a>
-      <a href="{% url 'assets' %}" {% if nav == 'assets' or nav == 'asset_detail' or nav == 'asset_edit' or nav == 'asset_new' %}aria-current="page"{% endif %}><i aria-hidden="true">▣</i> دارایی‌ها</a>
-      <a href="{% url 'datasets' %}" {% if nav == 'datasets' or nav == 'dataset_edit' or nav == 'dataset_new' %}aria-current="page"{% endif %}><i aria-hidden="true">◫</i> دیتاست‌ها</a>
-      <a href="{% url 'coverage' %}" {% if nav == 'coverage' %}aria-current="page"{% endif %}><i aria-hidden="true">∿</i> آخرین دریافت‌ها</a>
-      <a href="{% url 'discovery' %}" {% if nav == 'discovery' %}aria-current="page"{% endif %}><i aria-hidden="true">⌖</i> کشف دارایی</a>
-      <a href="{% url 'alerts' %}" {% if nav == 'alerts' %}aria-current="page"{% endif %}><i aria-hidden="true">♢</i> هشدارها</a>
+    <nav aria-label="Main navigation">
+      <small>Monitoring</small>
+      <a href="{% url 'dashboard' %}" {% if nav == 'dashboard' %}aria-current="page"{% endif %}><i aria-hidden="true">⌘</i> Overview</a>
+      <a href="{% url 'assets' %}" {% if nav == 'assets' or nav == 'asset_detail' or nav == 'asset_edit' or nav == 'asset_new' %}aria-current="page"{% endif %}><i aria-hidden="true">▣</i> Assets</a>
+      <a href="{% url 'datasets' %}" {% if nav == 'datasets' or nav == 'dataset_edit' or nav == 'dataset_new' %}aria-current="page"{% endif %}><i aria-hidden="true">◫</i> Datasets</a>
+      <a href="{% url 'coverage' %}" {% if nav == 'coverage' %}aria-current="page"{% endif %}><i aria-hidden="true">∿</i> Log feeds</a>
+      <a href="{% url 'discovery' %}" {% if nav == 'discovery' %}aria-current="page"{% endif %}><i aria-hidden="true">⌖</i> Discovery</a>
+      <a href="{% url 'alerts' %}" {% if nav == 'alerts' %}aria-current="page"{% endif %}><i aria-hidden="true">♢</i> Alerts</a>
       {% if request.user.can_admin %}
-      <small>مدیریت سامانه</small>
-      <a href="{% url 'settings' %}" {% if nav == 'settings' %}aria-current="page"{% endif %}><i aria-hidden="true">⚙</i> تنظیمات اتصال</a>
-      <a href="{% url 'accounts' %}" {% if nav == 'accounts' or nav == 'account_new' or nav == 'account_edit' %}aria-current="page"{% endif %}><i aria-hidden="true">◎</i> کاربران</a>
+      <small>Administration</small>
+      <a href="{% url 'settings' %}" {% if nav == 'settings' %}aria-current="page"{% endif %}><i aria-hidden="true">⚙</i> Connection settings</a>
+      <a href="{% url 'accounts' %}" {% if nav == 'accounts' or nav == 'account_new' or nav == 'account_edit' %}aria-current="page"{% endif %}><i aria-hidden="true">◎</i> Users</a>
       {% endif %}
     </nav>
     {% endwith %}
     <div class="profile">
       <span class="avatar" aria-hidden="true">{{ request.user.username|first|upper }}</span>
-      <div><b dir="auto">{{ request.user.username }}</b><small>{% if request.user.can_admin %}مدیر{% else %}{{ request.user.get_role_display }}{% endif %}</small></div>
-      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="logout" title="خروج" aria-label="خروج">↪</button></form>
+      <div><b dir="auto">{{ request.user.username }}</b><small>{% if request.user.can_admin %}Administrator{% else %}{{ request.user.get_role_display }}{% endif %}</small></div>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="logout" title="Sign out" aria-label="Sign out">↪</button></form>
     </div>
   </aside>
   <main>
-    <div class="topline"><span>پایش دریافت لاگ</span><a href="{% url 'password' %}">تغییر گذرواژه</a></div>
+    <div class="topline"><span>Log delivery monitoring</span><div class="topline-actions"><a href="{% url 'password' %}">Change password</a>{% include "assetwatch/theme_toggle.html" %}</div></div>
     {% for message in messages %}<div class="notice {{ message.tags }}" role="status">{{ message }}</div>{% endfor %}
     {% block content %}{% endblock %}
   </main>

@@ -1,31 +1,31 @@
 {% extends "assetwatch/base.html" %}
 {% block title %}{{ asset.name }} | AssetWatch{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{% url 'assets' %}">← دارایی‌ها</a><h1><bdi>{{ asset.name }}</bdi></h1>
-<p>{{ asset.get_kind_display }} · {{ receiving }} از {{ total }} دیتاست در حال دریافت{% if not asset.active %} · پایش متوقف{% endif %}</p></div>
-{% if request.user.can_write %}<div class="actions"><a class="button" href="{% url 'asset_edit' asset.pk %}">ویرایش دارایی</a><a class="button primary" href="{% url 'monitor_new' asset.pk %}">＋ افزودن پایش دیتاست</a></div>{% endif %}</header>
+<header class="page-head"><div><a class="back" href="{% url 'assets' %}">← Assets</a><h1><bdi>{{ asset.name }}</bdi></h1>
+<p>{{ asset.get_kind_display }} · {{ receiving }} of {{ total }} datasets receiving logs{% if not asset.active %} · Monitoring paused{% endif %}</p></div>
+{% if request.user.can_write %}<div class="actions"><a class="button" href="{% url 'asset_edit' asset.pk %}">Edit asset</a><a class="button primary" href="{% url 'monitor_new' asset.pk %}">＋ Add dataset monitor</a></div>{% endif %}</header>
 <div class="split detail-split">
-  <section class="card box"><div class="section-head"><h2>اطلاعات دارایی</h2></div>
-    <dl><div><dt>نشانی</dt><dd><bdi>{{ asset.address|default:"—" }}</bdi></dd></div><div><dt>محل</dt><dd>{{ asset.location|default:"—" }}</dd></div>
-      <div><dt>مالک فنی</dt><dd>{{ asset.owner|default:"—" }}</dd></div><div><dt>یادداشت</dt><dd>{{ asset.notes|default:"—"|linebreaksbr }}</dd></div></dl>
+  <section class="card box"><div class="section-head"><h2>Asset details</h2></div>
+    <dl><div><dt>Address</dt><dd><bdi>{{ asset.address|default:"—" }}</bdi></dd></div><div><dt>Location</dt><dd>{{ asset.location|default:"—" }}</dd></div>
+      <div><dt>Technical owner</dt><dd>{{ asset.owner|default:"—" }}</dd></div><div><dt>Notes</dt><dd>{{ asset.notes|default:"—"|linebreaksbr }}</dd></div></dl>
   </section>
-  <section class="card box"><div class="section-head"><h2>سلامت Agent در Fleet</h2></div>
+  <section class="card box"><div class="section-head"><h2>Fleet agent health</h2></div>
     {% if asset.fleet_id %}
-    <dl><div><dt>شناسه Agent</dt><dd><bdi>{{ asset.fleet_id }}</bdi></dd></div>
-    <div><dt>آخرین وضعیت ثبت‌شده</dt><dd><bdi>{{ fleet.status|default:"—" }}</bdi></dd></div>
-    <div><dt>آخرین Check-in</dt><dd><bdi>{{ fleet.last_checkin|date:"Y/m/d H:i:s"|default:"—" }}</bdi></dd></div>
-    <div><dt>خواندن Fleet</dt><dd><bdi>{{ sync.fleet_success|date:"Y/m/d H:i:s"|default:"—" }}</bdi>{% if sync.fleet_error %}<p class="error-text">{{ sync.fleet_error }}</p>{% endif %}</dd></div></dl>
-    {% else %}<p class="empty">برای این دارایی Agent متصل نشده است.</p>{% endif %}
+    <dl><div><dt>Fleet agent ID</dt><dd><bdi>{{ asset.fleet_id }}</bdi></dd></div>
+    <div><dt>Last reported status</dt><dd><bdi>{{ fleet.status|default:"—" }}</bdi></dd></div>
+    <div><dt>Last check-in</dt><dd><bdi>{{ fleet.last_checkin|date:"Y/m/d H:i:s"|default:"—" }}</bdi></dd></div>
+    <div><dt>Last Fleet sync</dt><dd><bdi>{{ sync.fleet_success|date:"Y/m/d H:i:s"|default:"—" }}</bdi>{% if sync.fleet_error %}<p class="error-text">{{ sync.fleet_error }}</p>{% endif %}</dd></div></dl>
+    {% else %}<p class="empty">This asset has no linked Fleet agent.</p>{% endif %}
   </section>
 </div>
 <section class="card table-card">
-  <div class="section-head"><div><h2>وضعیت دیتاسورس‌های مورد انتظار</h2><p>آخرین لاگ برای هویت تعریف‌شده در هر دیتاست</p></div></div>
-  <div class="scroll"><table><thead><tr><th>دیتاست</th><th>هویت در Elastic</th><th>وضعیت دریافت</th><th>آخرین لاگ</th><th>آستانه (دقیقه)</th>{% if request.user.can_write %}<th>عملیات</th>{% endif %}</tr></thead><tbody>
+  <div class="section-head"><div><h2>Expected log sources</h2><p>Latest log for this asset's configured identity in each dataset</p></div></div>
+  <div class="scroll"><table><thead><tr><th>Dataset</th><th>Identity in Elastic</th><th>Delivery status</th><th>Latest log</th><th>Threshold (minutes)</th>{% if request.user.can_write %}<th>Actions</th>{% endif %}</tr></thead><tbody>
   {% for monitor, status, label in rows %}<tr>
     <td><bdi>{{ monitor.dataset.name }}</bdi></td><td><bdi>{{ monitor.identity }}</bdi></td><td><span class="pill {{ status }}">{{ label }}</span></td>
     <td><bdi>{{ monitor.last_seen|date:"Y/m/d H:i:s"|default:"—" }}</bdi></td><td>{{ monitor.threshold_minutes|default:monitor.dataset.threshold_minutes }}</td>
-    {% if request.user.can_write %}<td><a href="{% url 'monitor_edit' asset.pk monitor.pk %}">تنظیم</a></td>{% endif %}
-  </tr>{% empty %}<tr><td colspan="6" class="empty">هنوز دیتاست مورد انتظاری ثبت نشده است.</td></tr>{% endfor %}
+    {% if request.user.can_write %}<td><a href="{% url 'monitor_edit' asset.pk monitor.pk %}">Configure</a></td>{% endif %}
+  </tr>{% empty %}<tr><td colspan="6" class="empty">No expected datasets configured yet.</td></tr>{% endfor %}
   </tbody></table></div>
 </section>
 {% endblock %}

@@ -102,14 +102,14 @@ def sync_fleet(client, connection):
 def run_sync(connection):
     state, _ = SyncState.objects.get_or_create(pk=1)
     started = timezone.now()
-    SyncState.objects.filter(pk=1).update(started_at=started, summary="همگام‌سازی در حال اجراست")
+    SyncState.objects.filter(pk=1).update(started_at=started, summary="Sync in progress")
     datasets = list(Dataset.objects.filter(enabled=True))
     succeeded = 0
     expected_errors = (ElasticError, KeyError, TypeError, ValueError, AttributeError, OSError)
     errors = []
 
     def describe(exc):
-        return str(exc) if isinstance(exc, ElasticError) else "پاسخ سرویس یا تنظیمات اتصال قابل پردازش نبود."
+        return str(exc) if isinstance(exc, ElasticError) else "Unable to process the service response or connection settings."
 
     try:
         with clients(connection) as (elastic, kibana):
@@ -132,12 +132,12 @@ def run_sync(connection):
                     if Connection.objects.filter(pk=connection.pk, kibana_url=connection.kibana_url,
                                                  kibana_secret=connection.kibana_secret, ca_pem=connection.ca_pem).exists():
                         SyncState.objects.filter(pk=1).update(fleet_error=describe(exc))
-                    errors.append("خطای Fleet")
+                    errors.append("Fleet error")
     except expected_errors as exc:
         errors.append(describe(exc))
         for dataset in datasets:
             Dataset.objects.filter(pk=dataset.pk, query_revision=dataset.query_revision).update(sync_error=errors[-1])
-    summary = f"{succeeded} از {len(datasets)} دیتاست بررسی شد."
+    summary = f"Checked {succeeded} of {len(datasets)} datasets."
     if errors:
         summary += " " + " · ".join(errors)
     SyncState.objects.filter(pk=state.pk).update(finished_at=timezone.now(), summary=summary)

@@ -1,7 +1,7 @@
 {% if page_obj.paginator.num_pages > 1 %}
-<nav class="pagination" aria-label="صفحه‌بندی">
-  {% if page_obj.has_previous %}<a class="button" href="{% querystring page=page_obj.previous_page_number %}">قبلی</a>{% endif %}
-  <span>{{ page_obj.number }} از {{ page_obj.paginator.num_pages }}</span>
-  {% if page_obj.has_next %}<a class="button" href="{% querystring page=page_obj.next_page_number %}">بعدی</a>{% endif %}
+<nav class="pagination" aria-label="Pagination">
+  {% if page_obj.has_previous %}<a class="button" href="{% querystring page=page_obj.previous_page_number %}">Previous</a>{% endif %}
+  <span>{{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+  {% if page_obj.has_next %}<a class="button" href="{% querystring page=page_obj.next_page_number %}">Next</a>{% endif %}
 </nav>
 {% endif %}

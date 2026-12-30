@@ -1,20 +1,20 @@
 {% extends "assetwatch/base.html" %}
-{% block title %}هشدارها | AssetWatch{% endblock %}
+{% block title %}Alerts | AssetWatch{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>هشدارهای دریافت لاگ</h1><p>پیگیری قطعی و گزارش برای تیم فنی</p></div><a class="button" href="{% url 'alert_csv' %}?state={{ mode }}">↓ دریافت CSV</a></header>
+<header class="page-head"><div><h1>Log delivery alerts</h1><p>Track delivery interruptions and report them to your team</p></div><a class="button" href="{% url 'alert_csv' %}?state={{ mode }}">↓ Download CSV</a></header>
 <section class="card table-card"><div class="tabs">
-  <a href="?state=open" {% if mode == 'open' %}aria-current="page"{% endif %}>باز</a>
-  <a href="?state=resolved" {% if mode == 'resolved' %}aria-current="page"{% endif %}>بسته‌شده</a>
-  <a href="?state=all" {% if mode == 'all' %}aria-current="page"{% endif %}>همه</a>
+  <a href="?state=open" {% if mode == 'open' %}aria-current="page"{% endif %}>Open</a>
+  <a href="?state=resolved" {% if mode == 'resolved' %}aria-current="page"{% endif %}>Resolved</a>
+  <a href="?state=all" {% if mode == 'all' %}aria-current="page"{% endif %}>All</a>
 </div><div class="scroll"><table>
-  <thead><tr><th>دارایی</th><th>دیتاست</th><th>نوع هشدار</th><th>زمان ثبت</th><th>وضعیت پیگیری</th></tr></thead>
+  <thead><tr><th>Asset</th><th>Dataset</th><th>Alert type</th><th>Opened</th><th>Status</th></tr></thead>
   <tbody>{% for alert in page_obj %}<tr>
     <td><a href="{% url 'asset_detail' alert.monitor.asset_id %}"><bdi>{{ alert.monitor.asset.name }}</bdi></a></td><td><bdi>{{ alert.monitor.dataset.name }}</bdi><small><bdi>{{ alert.identity }}</bdi></small></td>
     <td><span class="pill silent">{{ alert.get_reason_display }}</span></td><td><bdi>{{ alert.opened_at|date:"Y/m/d H:i:s" }}</bdi></td>
     <td>{% if alert.resolved_at %}<span class="pill active">{{ alert.get_resolution_display }}</span><small><bdi>{{ alert.resolved_at|date:"Y/m/d H:i:s" }}</bdi></small>
-      {% elif alert.acknowledged_at %}<span class="pill pending">تأیید شد</span><small><bdi>{{ alert.acknowledged_by.username|default:"—" }} · {{ alert.acknowledged_at|date:"Y/m/d H:i:s" }}</bdi></small>
-      {% elif request.user.can_write %}<form method="post" action="{% url 'acknowledge' alert.pk %}">{% csrf_token %}<button class="button">تأیید دریافت</button></form>
-      {% else %}<span class="pill silent">باز</span>{% endif %}</td>
-  </tr>{% empty %}<tr><td colspan="5" class="empty">هشداری در این وضعیت وجود ندارد.</td></tr>{% endfor %}</tbody>
+      {% elif alert.acknowledged_at %}<span class="pill pending">Acknowledged</span><small><bdi>{{ alert.acknowledged_by.username|default:"—" }} · {{ alert.acknowledged_at|date:"Y/m/d H:i:s" }}</bdi></small>
+      {% elif request.user.can_write %}<form method="post" action="{% url 'acknowledge' alert.pk %}">{% csrf_token %}<button class="button">Acknowledge</button></form>
+      {% else %}<span class="pill silent">Open</span>{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="5" class="empty">No alerts with this status.</td></tr>{% endfor %}</tbody>
 </table></div>{% include "assetwatch/pagination.html" %}</section>
 {% endblock %}

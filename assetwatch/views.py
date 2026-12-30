@@ -20,8 +20,8 @@ from .forms import AccountCreateForm, AccountEditForm, AssetForm, ConnectionForm
 from .models import Alert, Asset, Connection, Dataset, FleetAgent, Monitor, Observation, SyncState, User
 from .monitoring import close_alerts, condition
 
-STATUS = {"active": "در حال دریافت", "silent": "قطع دریافت", "never": "بدون دریافت",
-          "pending": "در مهلت اولیه", "unknown": "نامشخص", "paused": "متوقف"}
+STATUS = {"active": "Receiving", "silent": "Log delivery stopped", "never": "No logs received",
+          "pending": "Initial grace period", "unknown": "Unknown", "paused": "Paused"}
 
 
 def role(required):
@@ -83,10 +83,10 @@ def dashboard(request):
     attention = counts["silent"] + counts["never"]
     open_alerts = Alert.objects.filter(resolved_at__isnull=True)
     stats = [
-        {"name": "دارایی‌های فعال", "value": Asset.objects.filter(active=True).count(), "icon": "▣", "style": "mint", "note": "موجودی دارایی‌ها"},
-        {"name": "دیتاست‌های فعال", "value": Dataset.objects.filter(enabled=True).count(), "icon": "◫", "style": "blue", "note": "مسیرهای تعریف‌شده در Elastic"},
-        {"name": "در حال دریافت", "value": active, "icon": "∿", "style": "mint", "note": f"از {total} مسیر تحت پایش"},
-        {"name": "هشدارهای باز", "value": open_alerts.count(), "icon": "!", "style": "amber", "note": "نیازمند پیگیری"},
+        {"name": "Active assets", "value": Asset.objects.filter(active=True).count(), "icon": "▣", "style": "mint", "note": "Asset inventory"},
+        {"name": "Active datasets", "value": Dataset.objects.filter(enabled=True).count(), "icon": "◫", "style": "blue", "note": "Configured in Elastic"},
+        {"name": "Receiving", "value": active, "icon": "∿", "style": "mint", "note": f"Of {total} monitored feeds"},
+        {"name": "Open alerts", "value": open_alerts.count(), "icon": "!", "style": "amber", "note": "Needs attention"},
     ]
     dataset_rows = []
     for name in sorted(groups):
@@ -149,9 +149,9 @@ def asset_edit(request, pk=None):
                 asset.monitors.update(checked_at=None)
                 if not asset.active:
                     close_alerts(asset.monitors.all(), "paused")
-        messages.success(request, "دارایی ذخیره شد.")
+        messages.success(request, "Asset saved.")
         return redirect("asset_detail", asset.pk)
-    return form_page(request, form, "ویرایش دارایی" if pk else "دارایی جدید", "assets", "دارایی‌ها")
+    return form_page(request, form, "Edit asset" if pk else "New asset", "assets", "Assets")
 
 
 @login_required
@@ -186,9 +186,9 @@ def dataset_edit(request, pk=None):
                 dataset.monitors.update(checked_at=None)
                 if not dataset.enabled:
                     close_alerts(dataset.monitors.all(), "paused")
-            messages.success(request, "دیتاست ذخیره شد.")
+            messages.success(request, "Dataset saved.")
             return redirect("datasets")
-    return form_page(request, form, "ویرایش دیتاست" if pk else "دیتاست جدید", "datasets", "دیتاست‌ها")
+    return form_page(request, form, "Edit dataset" if pk else "New dataset", "datasets", "Datasets")
 
 
 @role("write")
@@ -216,11 +216,11 @@ def monitor_edit(request, asset_pk, pk=None):
                     monitor.created_at = timezone.now()
                 monitor.save()
         except IntegrityError:
-            form.add_error("dataset", "این دیتاست قبلاً به دارایی وصل شده است.")
+            form.add_error("dataset", "This dataset is already linked to the asset.")
         else:
-            messages.success(request, "پایش دیتاست ذخیره شد.")
+            messages.success(request, "Dataset monitoring saved.")
             return redirect("asset_detail", asset.pk)
-    return form_page(request, form, "تنظیم پایش دیتاست", "assets", asset.name)
+    return form_page(request, form, "Configure dataset monitoring", "assets", asset.name)
 
 
 @login_required
@@ -253,7 +253,7 @@ def import_discovery(request, tab, pk):
             if already:
                 return redirect("asset_detail", already.pk)
             if asset and asset.fleet_id:
-                messages.error(request, "دارایی انتخاب‌شده از قبل Agent دارد.")
+                messages.error(request, "The selected asset already has a Fleet agent.")
                 return redirect("asset_detail", asset.pk)
             if not asset:
                 asset = Asset(name=candidate.hostname, kind=Asset.Kind.AGENT)
@@ -270,9 +270,9 @@ def import_discovery(request, tab, pk):
                 asset=asset, dataset=candidate.dataset, defaults={"identity": candidate.identity},
             )
             if not created and monitor.identity != candidate.identity:
-                messages.error(request, "این دارایی برای دیتاست انتخاب‌شده هویت دیگری دارد. پایش موجود را ویرایش کنید.")
+                messages.error(request, "This asset already has a different identity for this dataset. Edit the existing monitor to change it.")
                 return redirect("asset_detail", asset.pk)
-    messages.success(request, "دارایی به موجودی متصل شد.")
+    messages.success(request, "Asset linked to inventory.")
     return redirect("asset_detail", asset.pk)
 
 
@@ -345,11 +345,11 @@ def settings_view(request):
                 if changes & {"kibana_url", "kibana_key", "clear_kibana_key", "ca_pem"}:
                     FleetAgent.objects.all().delete()
                     SyncState.objects.filter(pk=1).update(fleet_success=None, fleet_error="")
-                messages.success(request, "تنظیمات اتصال ذخیره شد.")
+                messages.success(request, "Connection settings saved.")
                 return redirect("settings")
     else:
         form = ConnectionForm(instance=saved)
-    return form_page(request, form, "اتصال به SIEM", "dashboard", "تنظیمات",
+    return form_page(request, form, "SIEM connection", "dashboard", "Settings",
                      {**sync_context(), "settings_page": True})
 
 
@@ -358,15 +358,15 @@ def settings_view(request):
 def test_connection(request):
     connection = Connection.objects.filter(pk=1).first()
     if not connection or not connection.elastic_url:
-        messages.error(request, "ابتدا نشانی Elasticsearch را ذخیره کنید.")
+        messages.error(request, "Save the Elasticsearch URL first.")
         return redirect("settings")
     try:
         with clients(connection) as (elastic, kibana):
             version = elastic.version()
-            messages.success(request, f"اتصال به Elasticsearch {version} برقرار شد.")
+            messages.success(request, f"Connected to Elasticsearch {version}.")
             if kibana:
                 kibana.request("GET", "/api/fleet/agents", params={"page": 1, "perPage": 1})
-                messages.success(request, "دسترسی خواندن Fleet برقرار شد.")
+                messages.success(request, "Fleet read access verified.")
     except ElasticError as exc:
         messages.error(request, str(exc))
     return redirect("settings")
@@ -377,9 +377,9 @@ def test_connection(request):
 def request_sync(request):
     if Connection.objects.filter(pk=1).exclude(elastic_url="").exists():
         SyncState.objects.update_or_create(pk=1, defaults={"requested_at": timezone.now()})
-        messages.success(request, "درخواست همگام‌سازی برای Worker ثبت شد.")
+        messages.success(request, "Sync requested.")
     else:
-        messages.error(request, "ابتدا اتصال Elasticsearch را در تنظیمات ثبت کنید.")
+        messages.error(request, "Configure the Elasticsearch connection first.")
     return redirect("dashboard")
 
 
@@ -399,9 +399,9 @@ def account_edit(request, pk=None):
     form = AccountEditForm(data, instance=user) if user else AccountCreateForm(data)
     if request.method == "POST" and form.is_valid():
         form.save()
-        messages.success(request, "حساب کاربری ذخیره شد.")
+        messages.success(request, "User account saved.")
         return redirect("accounts")
-    return form_page(request, form, "ویرایش حساب" if user else "کاربر جدید", "accounts", "مدیریت کاربران")
+    return form_page(request, form, "Edit account" if user else "New user", "accounts", "User management")
 
 
 @role("admin")
@@ -412,9 +412,9 @@ def account_password(request, pk):
     form = AdminPasswordChangeForm(user, request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         form.save()
-        messages.success(request, "گذرواژه تغییر کرد.")
+        messages.success(request, "Password changed.")
         return redirect("accounts")
-    return form_page(request, form, "تنظیم گذرواژه", "accounts", user.username)
+    return form_page(request, form, "Set password", "accounts", user.username)
 
 
 @login_required

@@ -10,9 +10,9 @@ from django.utils import timezone
 
 class User(AbstractUser):
     class Role(models.TextChoices):
-        ADMIN = "admin", "مدیر"
-        WRITE = "write", "ویرایشگر"
-        READ = "read", "مشاهده‌گر"
+        ADMIN = "admin", "Administrator"
+        WRITE = "write", "Editor"
+        READ = "read", "Viewer"
 
     role = models.CharField(max_length=5, choices=Role.choices, default=Role.READ)
 
@@ -51,7 +51,7 @@ class Asset(models.Model):
     class Kind(models.TextChoices):
         AGENT = "agent", "Agent"
         SYSLOG = "syslog", "Syslog"
-        OTHER = "other", "سایر"
+        OTHER = "other", "Other"
 
     name = models.CharField(max_length=200)
     kind = models.CharField(max_length=6, choices=Kind.choices)
@@ -128,9 +128,9 @@ class Alert(models.Model):
     identity = models.CharField(max_length=255)
     last_seen_at_open = models.DateTimeField(null=True)
     resolved_at = models.DateTimeField(null=True)
-    reason = models.CharField(max_length=12, choices=[("silent", "توقف دریافت"), ("never", "بدون دریافت")])
+    reason = models.CharField(max_length=12, choices=[("silent", "Log delivery stopped"), ("never", "No logs received")])
     resolution = models.CharField(max_length=15, blank=True, choices=[
-        ("resumed", "دریافت از سر گرفته شد"), ("paused", "پایش متوقف شد"), ("changed", "پیکربندی تغییر کرد"),
+        ("resumed", "Log delivery resumed"), ("paused", "Monitoring paused"), ("changed", "Configuration changed"),
     ])
     acknowledged_at = models.DateTimeField(null=True)
     acknowledged_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL)

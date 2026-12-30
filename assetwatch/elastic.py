@@ -36,7 +36,7 @@ class Elastic:
                 method, self.base_url + path, timeout=(5, 40), allow_redirects=False, **kwargs,
             )
         except requests.RequestException as exc:
-            raise ElasticError(f"ارتباط با سرویس برقرار نشد ({type(exc).__name__})") from exc
+            raise ElasticError(f"Unable to connect to the service ({type(exc).__name__})") from exc
         if not 200 <= response.status_code < 300:
             error_type = ""
             with suppress(ValueError, AttributeError):
@@ -44,20 +44,20 @@ class Elastic:
                 if isinstance(value, str) and re.fullmatch(r"[a-z_]{1,80}", value):
                     error_type = value
             detail = f" ({error_type})" if error_type else ""
-            raise ElasticError(f"پاسخ سرویس: HTTP {response.status_code}{detail}", error_type)
+            raise ElasticError(f"Service returned HTTP {response.status_code}{detail}", error_type)
         try:
             body = response.json()
         except ValueError as exc:
-            raise ElasticError("پاسخ JSON معتبر نبود.") from exc
+            raise ElasticError("The response was not valid JSON.") from exc
         if not isinstance(body, dict):
-            raise ElasticError("ساختار پاسخ سرویس معتبر نبود.")
+            raise ElasticError("The service returned an unexpected response structure.")
         return body, response.headers
 
     def version(self):
         body, headers = self.request("GET", "/")
         version = str(body.get("version", {}).get("number", ""))
         if headers.get("X-Elastic-Product") != "Elasticsearch" or not re.match(r"^(9|[1-9][0-9]+)\.", version):
-            raise ElasticError("سرویس باید Elasticsearch نسخهٔ ۹ یا بالاتر باشد.")
+            raise ElasticError("The service must be Elasticsearch version 9 or later.")
         return version
 
     def observations(self, dataset, start, end):
@@ -93,7 +93,7 @@ class Elastic:
                 })
                 pit_id = result.get("pit_id", pit_id)
                 if result.get("timed_out") or result.get("_shards", {}).get("failed"):
-                    raise ElasticError("جست‌وجو کامل نشد. وضعیت دریافت تغییر نکرد.")
+                    raise ElasticError("The search returned incomplete results. Kept the previous delivery status.")
                 groups = result["aggregations"]["assets"]
                 for bucket in groups["buckets"]:
                     identity = str(bucket["key"]["identity"])
@@ -103,7 +103,7 @@ class Elastic:
                 if not after or not groups["buckets"]:
                     break
                 if after == composite.get("after"):
-                    raise ElasticError("صفحه‌بندی دریافت لاگ متوقف شد.")
+                    raise ElasticError("Log search pagination stopped unexpectedly.")
                 composite["after"] = after
         finally:
             with suppress(ElasticError):
@@ -124,10 +124,10 @@ class Elastic:
             if count >= int(result["total"]):
                 break
             if not items:
-                raise ElasticError("فهرست Fleet کامل دریافت نشد.")
+                raise ElasticError("The Fleet response did not include the full agent list.")
             cursor = result.get("nextSearchAfter")
             if cursor == after and cursor:
-                raise ElasticError("صفحه‌بندی Fleet متوقف شد.")
+                raise ElasticError("Fleet pagination stopped unexpectedly.")
             after = cursor
             page += 1
 
@@ -146,7 +146,7 @@ def clients(connection):
                 kibana = Elastic(connection.kibana_url, connection.credential("kibana"), ca_path)
             yield elastic, kibana
         except InvalidToken as exc:
-            raise ElasticError("کلید رمزگشایی تنظیمات در دسترس نیست. کلیدهای API را دوباره ذخیره کنید.") from exc
+            raise ElasticError("Unable to decrypt the saved API keys. Enter and save them again.") from exc
         finally:
             for client in (elastic, kibana):
                 if client:

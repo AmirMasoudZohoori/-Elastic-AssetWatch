@@ -1,28 +1,28 @@
 # Elastic AssetWatch
 
-AssetWatch یک برنامه وب فارسی برای پایش دریافت لاگ در **Elasticsearch 9.0.0 و بالاتر** است. هر مسیر پایش از یک دارایی، یک دیتاست، هویت دقیق فرستنده و آستانه سکوت تشکیل می‌شود. سلامت Agent در Kibana Fleet به‌صورت مستقل در صفحه دارایی نمایش داده می‌شود. مثلاً یک DC با Agent آنلاین می‌تواند هم‌زمان دو مسیر فعال و سه مسیر قطع‌شده داشته باشد.
+AssetWatch monitors log delivery in **Elasticsearch 9.0.0 and later**. Each monitored feed pairs an asset with an expected dataset, an exact sender identity, and an inactivity threshold. The asset page displays Kibana Fleet agent health separately. A domain controller can have an online agent while only two of its five expected datasets are receiving logs.
 
-## اجرا برای دستگاه‌های دیگر در شبکه
+## Run on your network
 
-از ریشه مخزن روی سیستم میزبان اجرا کنید.
+Requirements are Python 3.10–3.14 and Linux, macOS, or WSL. Run this from the repository root on the host computer.
 
 ```bash
 ./run.sh
 ```
 
-اسکریپت محیط Python و وابستگی‌ها را آماده می‌کند، مهاجرت دیتابیس را اجرا می‌کند و بار اول برای ساخت مدیر اصلی از شما نام کاربری و گذرواژه می‌گیرد. سپس وب و Worker را در همان ترمینال اجرا می‌کند. نشانی جلوی `AssetWatch LAN` را در مرورگر دستگاه‌های دیگر که به IP میزبان دسترسی دارند باز کنید. با `Ctrl+C` هر دو فرایند متوقف می‌شوند.
+The launcher prepares a Python environment, installs dependencies, applies database migrations, and prompts you to create an administrator on first run. It starts the web app and sync worker in the same terminal. Open the **AssetWatch LAN** URL printed by the launcher from a device that can reach the host. Press **Ctrl+C** to stop both processes.
 
-اگر میزبان چند کارت شبکه دارد یا می‌خواهید پورت دیگری استفاده کنید، IP شبکه خود میزبان و پورت دلخواه را تعیین کنید.
+Set the host's network IPv4 address and TCP port explicitly if automatic detection chooses the wrong interface or you need another port.
 
 ```bash
 ASSETWATCH_LAN_IP=192.168.1.20 ASSETWATCH_PORT=8080 ./run.sh
 ```
 
-پورت پیش‌فرض TCP 8000 است. اگر فایروال میزبان اتصال را مسدود کرده، دسترسی ورودی همان پورت را برای شبکه موردنظر مجاز کنید. این فرمان HTTP را روی IP شبکه و loopback فعال می‌کند و برای شبکه مورد اعتماد است. برای دسترسی اینترنتی، بخش «استقرار روی سرور» و تنظیم HTTPS را دنبال کنید.
+TCP port 8000 is the default. If a host firewall blocks access, allow that port from the intended client network. The launcher serves HTTP on the selected network address and loopback. For public access, use the HTTPS deployment instructions below.
 
-## نصب و اجرای محلی
+Use **Light mode** on the sign-in page or in the app header to switch themes. Your browser remembers the choice, and dark mode is the default.
 
-پیش‌نیازها شامل Python 3.10 تا 3.14 و Linux، macOS یا WSL هستند. دستورها را در ریشه مخزن اجرا کنید.
+## Run locally for development
 
 ```bash
 python3 -m venv .venv
@@ -34,64 +34,64 @@ python manage.py collectstatic --noinput
 python manage.py runserver 127.0.0.1:8000
 ```
 
-در ترمینال دوم، از همان پوشه و با همان محیط اجرا کنید.
+In a second terminal, activate the same environment and start the worker.
 
 ```bash
 source .venv/bin/activate
 python manage.py sync_logs
 ```
 
-به [صفحه ورود](http://127.0.0.1:8000/login/) بروید. با حسابی که در مرحله `createsuperuser` ساخته‌اید وارد شوید. اجرای یک‌باره با `python manage.py sync_logs --once` در دسترس است و وقتی Worker دائمی متوقف است اجرا می‌شود.
+Open the [local sign-in page](http://127.0.0.1:8000/login/) and enter the administrator credentials. To run a single sync, stop the continuous worker and run `python manage.py sync_logs --once`.
 
-## راه‌اندازی پایش
+## Configure monitoring
 
-1. در **تنظیمات اتصال**، URL پایه Elasticsearch و مقدار `encoded` کلید API را ثبت کنید. برای ایندکس‌ها یا Data Streamهای هدف دسترسی `read` لازم است. اگر CA داخلی دارید، زنجیره PEM را وارد کنید. برای مشاهده سلامت Agent، URL پایه Kibana (با پسوند `/s/<space>` در صورت نیاز) و کلید دارای دسترسی **خواندن Fleet Agents** را ثبت کنید. دکمه **آزمون اتصال ذخیره‌شده** نسخه Elasticsearch و دسترسی خواندن Fleet را بررسی می‌کند.
-2. در **دیتاست‌ها** برای هر منبع مورد انتظار یک دیتاست تعریف کنید. الگوی ایندکس، فیلد هویت، فیلد زمان و فیلتر دقیق دیتاست بر اساس mapping کلاستر شما تعیین می‌شوند. فیلد هویت باید مقدار تجمیع‌پذیر و مناسب هویت فرستنده داشته باشد، مثل `keyword` یا `ip`. فیلد زمان باید از نوع `date` یا `date_nanos` باشد. اگر الگوی ایندکس مختص یک دیتاست است، هر دو فیلد تفکیک و مقدار فیلتر را خالی بگذارید.
-3. از **کشف دارایی**، فرستنده‌های لاگ یا عامل‌های Fleet را به موجودی وارد کنید. برای گروه‌بندی چند دیتاست زیر یک دارایی واحد، برای ورود دیتاست‌های بعدی همان دارایی را انتخاب کنید. اگر هویت فرستنده در هر دیتاست متفاوت است، هویت دقیق همان دیتاست را وارد کنید. دارایی‌هایی که هنوز هیچ لاگی نفرستاده‌اند از **دارایی جدید** ثبت می‌شوند. در صفحه جزئیات، با **افزودن پایش دیتاست** همه دیتاست‌های مورد انتظار را ثبت کنید.
-4. روی **همگام‌سازی الآن** بزنید یا همگام‌سازی زمان‌بندی‌شده را فعال کنید. بازه پیش‌فرض ۵ دقیقه است. صفحه **آخرین دریافت‌ها** همه مسیرها را نشان می‌دهد. صفحه **هشدارها** امکان تأیید دریافت هشدار و خروجی CSV برای ارسال به تیم فنی دارد. هشدارها داخل سامانه ثبت می‌شوند.
+1. Open **Connection settings** and enter the Elasticsearch URL and the API key's `encoded` value. The key needs `read` access to the target indices or data streams. Provide the PEM certificate chain if you use a private CA. For agent health, enter the Kibana URL, including `/s/<space>` when applicable, and a key with Fleet agent read access. **Test saved connection** checks the Elasticsearch version and Fleet read access.
+2. Open **Datasets** and create a dataset for each expected source. Set the index pattern, sender identity field, timestamp field, and optional exact filter to match your Elasticsearch mappings. Use an aggregatable identity field such as `keyword` or `ip` and a timestamp field mapped as `date` or `date_nanos`. Leave both filter fields blank if the index pattern uniquely identifies the dataset.
+3. Open **Discovery** to import log senders or Fleet agents. Choose the same existing asset when you import additional datasets that belong to it. Use **New asset** for a sender that has yet to produce a log. On the asset page, use **Add dataset monitor** to define each expected feed with its exact sender identity.
+4. Select **Sync now** or enable **Scheduled sync**. The default interval is five minutes. **Log feeds** lists the delivery status and latest log per monitored feed. In **Alerts**, operators can acknowledge an incident and export a CSV for the technical team.
 
-| کاربرد نمونه | الگوی ایندکس | فیلد هویت | فیلتر نمونه |
+| Example | Index pattern | Sender identity field | Filter |
 | --- | --- | --- | --- |
-| لاگ Windows با Elastic Agent | `logs-*` | `host.name` یا `elastic_agent.id` | `data_stream.dataset` برابر `system.security`، مطابق کلاستر شما |
-| فایروال Syslog | `logs-firewall-*` | `source.ip` در صورتی که IP فرستنده واقعی در آن ثبت می‌شود | بر اساس mapping و Data Stream |
-| چند منبع روی یک DC | یک تعریف برای هر کانال یا Integration | هویت همان DC در هر دیتاست | مقدار دقیق دیتاست یا الگوی اختصاصی |
+| Windows logs through Elastic Agent | `logs-*` | `host.name` or `elastic_agent.id` | `data_stream.dataset` equals `system.security`, depending on your deployment |
+| Syslog from a firewall | `logs-firewall-*` | `source.ip` if it identifies the original sender | Set according to your mapping and data stream |
+| Several sources on one domain controller | One dataset per channel or integration | The domain controller's identity in that dataset | An exact dataset value or a dedicated index pattern |
 
-`event.ingested` انتخاب پیش‌فرض برای سنجش ورود لاگ به Elastic است و باید در Pipeline پر شود. اگر داده فقط `@timestamp` دارد، می‌توانید آن را انتخاب کنید. در این حالت وضعیت بر مبنای زمان رخداد محاسبه می‌شود و رخدادهای دیررس با زمان قدیمی ممکن است از پنجره بررسی بیرون بمانند. در Syslog، فیلد متعلق به دستگاه اصلی را انتخاب کنید، به‌ویژه وقتی چند فرستنده از یک Relay یا Collector مشترک استفاده می‌کنند.
+Use `event.ingested` to monitor when logs arrive in Elastic. Your ingest pipeline must populate this field. If you use `@timestamp`, coverage is based on event time and delayed events may fall outside the lookback window. For Syslog behind a shared relay or collector, choose a field that identifies the original device.
 
-## همگام‌سازی و منطق هشدار
+## Sync and alert behavior
 
-- اولین بررسی یک دیتاست، بازه کشف قابل تنظیم را جست‌وجو می‌کند که پیش‌فرض آن ۱۶۸ ساعت است. بررسی‌های بعدی از آخرین بررسی موفق با هم‌پوشانی ۱۰ دقیقه‌ای ادامه می‌یابند. بعد از قطعی طولانی، سقف جست‌وجوی مجدد همان بازه کشف است.
-- Elasticsearch با [Point in Time](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-open-point-in-time) و [تجمیع Composite](https://www.elastic.co/docs/reference/aggregations/search-aggregations-bucket-composite-aggregation) آخرین زمان را برای هر هویت محاسبه می‌کند. محتوای لاگ وارد SQLite نمی‌شود. نتیجه ناقص یا خطای دسترسی وضعیت دیتاست را نامشخص می‌کند و هشدار تازه‌ای بر اساس همان بررسی نمی‌سازد.
-- بعد از عبور از آستانه سکوت، در اولین بررسی موفق یک هشدار برای همان مسیر باز می‌شود. مسیر بدون سابقه از زمان ایجاد پایش مهلت اولیه دارد. هر مسیر هم‌زمان فقط یک هشدار باز دارد. دریافت دوباره لاگ تازه، هشدار را می‌بندد و سابقه آن باقی می‌ماند. زمان آشکار شدن قطعی به آستانه و فاصله بررسی بستگی دارد.
-- Kibana اختیاری است. API [خواندن Agentهای Fleet](https://www.elastic.co/docs/api/kibana/v9/operation/operation-get-fleet-agents) برای وضعیت Agent و آخرین Check-in است. Fleet در نسخه ۹٫۰ محدودیت ۱۰٬۰۰۰ Agent دارد. صفحه‌بندی فراتر از این سقف از ۹٫۱ به بعد در API در دسترس است. تطبیق Agent با دارایی با شناسه Fleet انجام می‌شود.
-- Worker به‌صورت یک نمونه در هر پوشه داده اجرا می‌شود. تنظیمات، همگام‌سازی دستی، موجودی و سابقه هشدار در SQLite نگه داشته می‌شوند.
+- The initial check uses the configured discovery lookback, which defaults to 168 hours. Later checks resume from the last successful check with a 10-minute overlap. After a longer interruption, the configured lookback limits how far the app searches back.
+- Elasticsearch calculates the latest timestamp per sender using [Point in Time](https://www.elastic.co/docs/api/elasticsearch/v9/operation/operation-open-point-in-time) and a [composite aggregation](https://www.elastic.co/docs/reference/aggregations/search-aggregations-bucket-composite-aggregation). AssetWatch stores the resulting timestamps in SQLite. An incomplete search or permission error makes the dataset's status unknown and leaves existing alert history intact.
+- A successful check opens one alert per feed after the inactivity threshold. A newly configured feed with no received logs gets a grace period starting when its monitor is created. A fresh log resolves the alert automatically, and the incident remains in history. Detection time depends on the inactivity threshold and sync interval.
+- Kibana is optional. AssetWatch uses Fleet agent IDs to link assets with data from the [Fleet agents API](https://www.elastic.co/docs/api/kibana/v9/operation/operation-get-fleet-agents). Fleet 9.0 supports listing up to 10,000 agents. Pagination beyond that limit is available starting with Fleet 9.1.
+- Run one sync worker per data directory. Connection settings, inventory, and alert history are stored in SQLite.
 
-## حساب‌های سامانه
+## Accounts and roles
 
-| نقش | دسترسی |
+| Role | Permissions |
 | --- | --- |
-| `read` | داشبورد، دارایی، دیتاست، کشف، هشدارها، خروجی CSV و تغییر گذرواژه خود |
-| `write` | همه دسترسی‌های خواندن، مدیریت موجودی و دیتاست، ورود از کشف، همگام‌سازی دستی و تأیید هشدار |
-| `admin` | همه دسترسی‌های ویرایش، تنظیم اتصال و مدیریت کاربران عادی |
+| `read` | View the dashboard, assets, datasets, discovery, and alerts. Export CSV and change your own password. |
+| `write` | All read permissions, plus editing inventory and datasets, importing senders, requesting syncs, and acknowledging alerts. |
+| `admin` | All write permissions, plus configuring the connection and managing user accounts. |
 
-مدیر اصلی با `createsuperuser` ساخته می‌شود. مدیر می‌تواند در بخش کاربران حساب ایجاد یا غیرفعال کند، نقش را تغییر دهد یا برای کاربران عادی گذرواژه جدید بگذارد.
+The initial superuser can create, disable, and manage ordinary user accounts from **Users**.
 
-## استقرار روی سرور
+## Deploy on a server with HTTPS
 
-وب و Worker را به‌عنوان دو سرویس تحت کاربر سرویس اجرا کنید. پس از اجرای `migrate` و `collectstatic`، وب را با `gunicorn --bind 127.0.0.1:8000 assetwatch.wsgi:application` و Worker را با `python manage.py sync_logs` اجرا کنید. هر دو فرایند باید محیط و پوشه داده یکسان داشته باشند. برای دسترسی شبکه از Reverse Proxy با HTTPS استفاده کنید و فقط همان Proxy به فرایند وب دسترسی داشته باشد. Proxy باید `X-Forwarded-Proto` را خودش تنظیم کند و هدر دریافتی از کاربر را جایگزین کند.
+Run the web app and sync worker as separate services under a dedicated service account. After `migrate` and `collectstatic`, launch the web app with `gunicorn --bind 127.0.0.1:8000 assetwatch.wsgi:application` and the worker with `python manage.py sync_logs`. Both processes need the same environment and data directory. Put an HTTPS reverse proxy in front of Gunicorn and restrict access to Gunicorn to the proxy. The proxy must set `X-Forwarded-Proto` itself and replace any incoming value for that header.
 
-| متغیر محیطی | کاربرد |
+| Environment variable | Purpose |
 | --- | --- |
-| `ASSETWATCH_ALLOWED_HOSTS` | نام میزبان‌های مجاز با جداکننده کاما |
-| `ASSETWATCH_CSRF_ORIGINS` | مبدأ HTTPS برنامه، مانند `https://assetwatch.example.org` |
-| `ASSETWATCH_HTTPS=1` | کوکی‌های امن برای استقرار پشت Proxy مطابق تنظیم بالا |
-| `ASSETWATCH_DATA_DIR` | پوشه پایدار SQLite و کلید نصب، پیش‌فرض `var/` |
-| `ASSETWATCH_SECRET_KEY` | کلید پایدار اختیاری که بر فایل `secret-key` اولویت دارد |
-| `ASSETWATCH_TIME_ZONE` | منطقه زمانی نمایش، پیش‌فرض `Asia/Tehran` |
+| `ASSETWATCH_ALLOWED_HOSTS` | Comma-separated hostname allowlist. |
+| `ASSETWATCH_CSRF_ORIGINS` | Comma-separated trusted origins, for example `https://assetwatch.example.org`. |
+| `ASSETWATCH_HTTPS=1` | Secure cookies for HTTPS deployments behind the configured proxy. |
+| `ASSETWATCH_DATA_DIR` | Persistent directory for SQLite and the installation key. Defaults to `var/`. |
+| `ASSETWATCH_SECRET_KEY` | Optional persistent secret. Takes precedence over the `secret-key` file. |
+| `ASSETWATCH_TIME_ZONE` | Display time zone. Defaults to `Asia/Tehran`. |
 
-از SQLite با دستور backup خود SQLite نسخه پشتیبان تهیه کنید و کلید نصب یا مقدار `ASSETWATCH_SECRET_KEY` را جداگانه و امن نگه دارید. برای بازگرداندن کلیدهای API ذخیره‌شده، هر دو لازم هستند.
+Use SQLite's backup command to back up the database. Keep an independent secure copy of the installation key or configured `ASSETWATCH_SECRET_KEY`. Restoring stored API keys requires both the database and that key.
 
-## آزمون
+## Run tests
 
 ```bash
 python manage.py check
